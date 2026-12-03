@@ -78,16 +78,23 @@ class Services:
                 backoff_base_s=settings.download_backoff_base_s,
                 cache_dir=settings.cache_dir / "yfinance",
             )
-        self.provider = provider
+        # Yahoo (or the provider a test injected): the default stock data source, and
+        # always the source of verified index intraday tickers and IPO split factors.
+        self.yahoo_provider = provider
+        self.provider = provider  # the active stock data source (datasource.py switches it)
         self.universe = UniverseService(self.engine, settings)
-        self.store = OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis)
+        self.store = OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis, getattr(provider, "cache_namespace", "ohlcv"))
         self.market_data = MarketDataService(provider, self.store, lambda: self.calendar, settings)
+        self.yahoo_market = MarketDataService(provider, OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis), lambda: self.calendar, settings)
         self.scans = ScanManager(self)
+        from .datasource import DataSourceManager
+
+        self.datasource = DataSourceManager(self)
         # E2: NSE index registry, official index history, index analysis / RRG.
         from .indices.analysis import IndexAnalysis
         from .indices.data import IndexDataService
 
-        self.indices = IndexDataService(self.engine, settings, lambda: self.calendar, yahoo_market=self.market_data, history=index_history)
+        self.indices = IndexDataService(self.engine, settings, lambda: self.calendar, yahoo_market=self.yahoo_market, history=index_history)
         self.index_analysis = IndexAnalysis(self.indices, index_cfg, tech_cfg)
         self.index_job: dict[str, Any] = {"state": "idle"}
         # E3: Stage Analysis / RS Line
@@ -106,6 +113,13 @@ class Services:
     @property
     def calendar(self) -> NSECalendar:
         return self._calendar
+
+    def apply_provider(self, provider: MarketDataProvider, reset_failures: bool = True) -> None:
+        """Make ``provider`` the active stock data source (in place: its own cache folder
+        and price basis; tracks of the old basis close on their next scan)."""
+        self.market_data.set_provider(provider, reset_failures=reset_failures)
+        self.provider = provider
+        self.scans.tracker.price_basis = provider.price_basis
 
     def reload_calendar(self) -> None:
         with self._calendar_lock:
@@ -151,6 +165,7 @@ class Services:
         register_config(self.engine, self.confluence_cfg)
         register_config(self.engine, self.ipo_cfg)
         self.fno.register()
+        self.datasource.restore_on_startup()  # the saved data source (Yahoo / broker via OpenAlgo)
         interrupted = self.scans.recover()
         log.info("database schema v%s ready (%s); %s interrupted scans marked", version, self.settings.db_path, interrupted)
         if background:
@@ -182,7 +197,7 @@ class Services:
 
     def refresh_ipo_splits(self, only_unchecked: bool = False) -> dict[str, Any]:
         try:
-            return self.universe.refresh_ipo_splits(self.provider, only_unchecked=only_unchecked)
+            return self.universe.refresh_ipo_splits(self.yahoo_provider, only_unchecked=only_unchecked)
         except Exception as exc:  # never breaks the caller (bootstrap / scheduler)
             log.exception("IPO split refresh failed")
             return {"status": "error", "error": str(exc)}
@@ -204,7 +219,7 @@ class Services:
                 job["data"] = {"total": st.total, "failed": len(st.failed), "failures": dict(list(st.failed.items())[:20])}
                 if intraday:
                     job["phase"] = "intraday mapping"
-                    res = self.indices.verify_intraday(self.provider)
+                    res = self.indices.verify_intraday(self.yahoo_provider)
                     job["intraday"] = {"checked": len(res), "verified": sum(1 for r in res.values() if r["status"] == "verified")}
                 job.update(state="done", phase="done", finished_at=db.now_ist_iso())
             except Exception as exc:

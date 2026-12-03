@@ -893,6 +893,33 @@ ipo_listings = Table(
 
 IPO_TABLES = [ipo_listings]
 
+# Data source (migration 13): app-level settings (key -> JSON; the data source: Yahoo
+# or the user's broker through OpenAlgo) and the cache metadata rows of the data
+# source that is not active. Each source keeps its candle files in its own folder;
+# switching sources saves the outgoing source's ``market_data`` rows here and
+# restores the incoming source's rows whose files still exist, so switching back
+# does not download everything again.
+app_settings = Table(
+    "app_settings",
+    metadata,
+    Column("key", String, primary_key=True),
+    Column("value_json", Text, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+market_data_saved = Table(
+    "market_data_saved",
+    metadata,
+    Column("provider", String, nullable=False),
+    Column("symbol", String, nullable=False),
+    Column("interval", String, nullable=False),
+    Column("row_json", Text, nullable=False),
+    Column("saved_at", String, nullable=False),
+    PrimaryKeyConstraint("provider", "symbol", "interval"),
+)
+
+DATASOURCE_TABLES = [app_settings, market_data_saved]
+
 
 def _migration_1(conn: Connection) -> None:
     metadata.create_all(conn, tables=V1_TABLES, checkfirst=True)
@@ -1015,6 +1042,12 @@ def _migration_12(conn: Connection) -> None:
     _add_column(conn, "ipo_listings", "splits_checked_at")
 
 
+def _migration_13(conn: Connection) -> None:
+    """Data source settings (Yahoo / broker via OpenAlgo) and saved cache metadata of
+    the inactive source. New tables only; nothing existing is touched."""
+    metadata.create_all(conn, tables=DATASOURCE_TABLES, checkfirst=True)
+
+
 # Append-only. Never edit a released migration; add a new one instead.
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (1, "initial schema: universe, market data metadata, scans, detections, geometry, lifecycle", _migration_1),
@@ -1029,6 +1062,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (10, "F&O OI activity: NSE bhavcopy sessions, futures, underlying + delivery, option summaries, selection runs, watchlist", _migration_10),
     (11, "recent-IPO universe: NSE past public issues (issue price, IPO listing date, mainboard / SME)", _migration_11),
     (12, "ipo_listings.split_factor / splits_checked_at: split / bonus factor since the IPO listing", _migration_12),
+    (13, "data source settings (Yahoo / broker via OpenAlgo) and saved cache metadata of the inactive source", _migration_13),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

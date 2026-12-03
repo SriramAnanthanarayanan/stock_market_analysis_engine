@@ -33,9 +33,15 @@ PROVIDER_INTERVALS = ("1h", "1d", "1wk")
 # are never compared or drawn together.
 PRICE_BASIS_RAW = "raw_split_adjusted"  # OHLC adjusted for splits/bonus only (TradingView default)
 PRICE_BASIS_LEGACY = "adjusted_legacy"  # P1-P3 caches: OHLC split + dividend adjusted (yfinance auto_adjust)
+# The user's broker through OpenAlgo: raw exchange prices; split / bonus adjustment
+# is whatever the broker applies (ASSUMPTION: adjusted like Yahoo / TradingView; the
+# Data health page flags series that look unadjusted at a known split / bonus).
+# A separate basis so broker and Yahoo candles are never mixed in one series.
+PRICE_BASIS_BROKER = "broker_raw"
 PRICE_BASIS_LABELS = {
     PRICE_BASIS_RAW: "Raw OHLC (split/bonus adjusted, not dividend adjusted)",
     PRICE_BASIS_LEGACY: "Dividend-adjusted OHLC (legacy cache)",
+    PRICE_BASIS_BROKER: "Broker OHLC via OpenAlgo (raw prices; split/bonus adjustment as supplied by the broker)",
 }
 
 
@@ -50,6 +56,10 @@ class FetchResult:
 class MarketDataProvider(ABC):
     name: str = "abstract"
     price_basis: str = PRICE_BASIS_RAW
+    # Folder under the cache directory that holds this provider's candle files.
+    # Each data source keeps its own files, so switching sources never overwrites
+    # (or mixes) the other source's candles.
+    cache_namespace: str = "ohlcv"
 
     @abstractmethod
     def fetch(

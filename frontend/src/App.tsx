@@ -3,6 +3,9 @@ import { Disclaimer } from "./components/common";
 import { SymbolSearch } from "./components/SymbolSearch";
 import { ChartPreviewHost } from "./components/StockChartPreview";
 import { ScanActivityBanner } from "./components/ScanActivityBanner";
+import { DataSourceBadge, DataSourceBanner } from "./components/DataSourceBanner";
+import { DataSource } from "./pages/DataSource";
+import { useDataSource } from "./lib/dataSource";
 import { BreakoutScanner } from "./pages/BreakoutScanner";
 import { CandlestickScanner } from "./pages/CandlestickScanner";
 import { ConfluenceDashboard } from "./pages/ConfluenceDashboard";
@@ -45,10 +48,16 @@ const NAV: { to: string; label: string; testid: string; end?: boolean; group?: s
   { to: "/stage", label: "Stage Analysis", testid: "nav-stage" },
   { to: "/history", label: "Pattern History", testid: "nav-history", group: "Research" },
   { to: "/evaluation", label: "Labels & evaluation", testid: "nav-evaluation" },
+  { to: "/data/source", label: "Data source", testid: "nav-data-source", group: "Data" },
 ];
 
 const navCls = ({ isActive }: { isActive: boolean }) =>
   `block rounded px-2.5 py-1.5 text-xs ${isActive ? "bg-panel2 text-accent" : "text-muted hover:bg-panel2/60 hover:text-ink"}`;
+
+function Footer() {
+  const ds = useDataSource();
+  return <Disclaimer educational={!!ds?.educational_use} />;
+}
 
 export default function App() {
   return (
@@ -62,9 +71,11 @@ export default function App() {
           <span className="rounded border border-accent/50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent" data-testid="nse-indicator">
             NSE India
           </span>
+          <DataSourceBadge />
           <span className="ml-auto hidden text-[11px] text-muted lg:inline">Rule-based chart analysis - not trade recommendations</span>
           <SymbolSearch />
         </div>
+        <DataSourceBanner />
         <ScanActivityBanner />
       </header>
       <div className="flex flex-1">
@@ -101,12 +112,13 @@ export default function App() {
             <Route path="/index/:code" element={<IndexExplorer />} />
             <Route path="/history" element={<History />} />
             <Route path="/evaluation" element={<Evaluation />} />
+            <Route path="/data/source" element={<DataSource />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </main>
       </div>
       <footer className="border-t border-line">
-        <Disclaimer />
+        <Footer />
       </footer>
     </div>
     </ChartPreviewHost>

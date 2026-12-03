@@ -52,6 +52,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     from .api.multiyear import router as multiyear_router
     from .api.darvas import router as darvas_router
     from .api.fno import router as fno_router
+    from .api.datasource import router as datasource_router
     from .api.routes import router
     from .services import Services
 
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     app.include_router(multiyear_router)
     app.include_router(darvas_router)
     app.include_router(fno_router)
+    app.include_router(datasource_router)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

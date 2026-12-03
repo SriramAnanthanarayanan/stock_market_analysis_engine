@@ -53,9 +53,14 @@ export function Panel({ title, children, right, className = "" }: { title?: stri
   );
 }
 
-export function Disclaimer() {
+export function Disclaimer({ educational }: { educational?: boolean }) {
   return (
     <p className="mx-auto max-w-5xl px-4 py-6 text-center text-[11px] leading-relaxed text-muted" data-testid="disclaimer">
+      {educational && (
+        <span className="font-medium text-forming" data-testid="disclaimer-educational">
+          Educational use only: market data from Yahoo Finance (unofficial). Connect your broker through OpenAlgo for your own data.{" "}
+        </span>
+      )}
       Market data may be delayed, incomplete or adjusted by the provider. Pattern detections are rule-based chart analyses, not
       investment advice. Verify the underlying data and make independent decisions.
     </p>

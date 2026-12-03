@@ -79,13 +79,20 @@ def merge_incremental(old: pd.DataFrame, new: pd.DataFrame, tolerance: float) ->
 
 
 class OhlcvStore:
-    def __init__(self, cache_dir: Path, engine: Engine, provider_name: str, price_basis: str | None = None):
+    def __init__(self, cache_dir: Path, engine: Engine, provider_name: str, price_basis: str | None = None, namespace: str = "ohlcv"):
         from ..providers.base import PRICE_BASIS_RAW
 
-        self.root = cache_dir / "ohlcv"
+        self.cache_dir = cache_dir
+        self.root = cache_dir / namespace
         self.engine = engine
         self.provider_name = provider_name
         self.price_basis = price_basis or PRICE_BASIS_RAW
+
+    def set_provider(self, provider: MarketDataProvider) -> None:
+        """Point the store at another data source (its own folder and price basis)."""
+        self.provider_name = provider.name
+        self.price_basis = provider.price_basis
+        self.root = self.cache_dir / getattr(provider, "cache_namespace", "ohlcv")
 
     def path(self, symbol: str, interval: str) -> Path:
         return self.root / interval / f"{_SAFE.sub('_', symbol)}.csv"
@@ -206,6 +213,37 @@ class MarketDataService:
         self._locks = {iv: threading.Lock() for iv in ("1h", "1d", "1wk")}
         self.last_error: str | None = None
         self.last_success_at: str | None = None
+        # Download failures before this time belong to another data source: they do
+        # not put a symbol into the failed-symbol cool-down of the current one.
+        self.failures_since: str | None = None
+        # Live progress of each interval's refresh (Data status page).
+        self.progress: dict[str, dict[str, Any]] = {}
+
+    def set_provider(self, provider: MarketDataProvider, reset_failures: bool = True) -> None:
+        """Switch the data source in place (waits for running refreshes to finish).
+
+        Every holder of this service / its store sees the new source at once; the
+        store's folder and price basis change with it, so the other source's
+        candles are neither read nor overwritten."""
+        locks = [self._locks[iv] for iv in ("1h", "1d", "1wk")]
+        for lk in locks:
+            lk.acquire()
+        try:
+            self.provider = provider
+            self.store.set_provider(provider)
+            self.last_error = None
+            self.last_success_at = None
+            if reset_failures:
+                self.failures_since = db.now_ist_iso()
+            self.progress = {}
+        finally:
+            for lk in reversed(locks):
+                lk.release()
+
+    def _progress(self, interval: str, **values: Any) -> None:
+        cur = self.progress.get(interval) or {}
+        cur.update(values, updated_at=db.now_ist_iso())
+        self.progress[interval] = cur
 
     @property
     def calendar(self) -> NSECalendar:
@@ -258,57 +296,81 @@ class MarketDataService:
         cutoff = cutoff or now
         rep = EnsureReport(interval=interval, requested=len(symbols))
         with self._locks[interval]:
-            metas = self.store.all_meta(interval)
-            recent_failures = self._recent_failures(interval, now)
-            full: list[str] = []
-            incr: dict[str, date] = {}
-            for sym in symbols:
-                meta = metas.get(sym)
-                shallow = self.needs_backfill(meta, interval)
-                if not full_refresh and not shallow and self._is_fresh(meta, interval, now, cutoff):
-                    rep.fresh += 1
-                    continue
-                if not full_refresh and sym in recent_failures and not self.store.path(sym, interval).exists():
-                    # A symbol the provider has no data for (e.g. not yet listed on
-                    # Yahoo) is retried after a cool-down, not on every scan.
-                    rep.failed[sym] = f"skipped: provider returned no data at {recent_failures[sym]}"
-                    rep.skipped_recent_failures += 1
-                    continue
-                cached = None if full_refresh else self.store.load_current(sym, interval)
-                n = self.settings.incremental_overlap_bars
-                if shallow and not full_refresh and cached is not None:
-                    full.append(sym)  # deeper history available: replace the cache once
-                    rep.backfilled += 1
-                elif cached is None or len(cached) < n:  # incl. a cache on another price basis
-                    full.append(sym)
-                else:
-                    incr[sym] = cached.index[-n].date()
-            if not self.settings.network_enabled and (full or incr):
-                for sym in full + list(incr):
-                    rep.failed[sym] = "network disabled (PAS_NETWORK=0); using cached data only"
-                rep.notes.append("network disabled: no downloads attempted")
-                return rep
-            if incr:
-                if progress:
-                    progress(f"incremental download {interval}: {len(incr)} symbols")
-                readjust = self._incremental(incr, interval, rep, scan_id)
-                full.extend(readjust)
-            if full:
-                if progress:
-                    progress(f"full download {interval}: {len(full)} symbols")
-                self._full(full, interval, rep, scan_id)
+            self._progress(interval, state="checking", requested=len(symbols), done=0, total=0, mode=None, started_at=db.now_ist_iso(), scan_id=scan_id, failed=0)
+            try:
+                self._ensure_locked(symbols, interval, now, cutoff, full_refresh, scan_id, progress, rep)
+            finally:
+                self._progress(interval, state="idle", finished_at=db.now_ist_iso(), failed=len(rep.failed), report=rep.as_dict())
         attempted = rep.requested - rep.fresh - rep.skipped_recent_failures
         attempt_failures = len(rep.failed) - rep.skipped_recent_failures
         if attempted >= 5 and attempt_failures == attempted:
             # Every download failed: a provider/network problem, not a few unlisted symbols.
             self.last_error = f"{interval}: all {attempted} attempted downloads failed at {db.now_ist_iso()}"
+            sample = next(iter(rep.failed.values()), "")
+            if sample:
+                self.last_error += f" ({sample[:200]})"
         elif rep.full or rep.incremental:
             self.last_success_at = db.now_ist_iso()
             self.last_error = None
         return rep
 
+    def _ensure_locked(
+        self,
+        symbols: list[str],
+        interval: str,
+        now: datetime,
+        cutoff: datetime,
+        full_refresh: bool,
+        scan_id: str | None,
+        progress: Callable[[str], None] | None,
+        rep: EnsureReport,
+    ) -> None:
+        metas = self.store.all_meta(interval)
+        recent_failures = self._recent_failures(interval, now)
+        full: list[str] = []
+        incr: dict[str, date] = {}
+        for sym in symbols:
+            meta = metas.get(sym)
+            shallow = self.needs_backfill(meta, interval)
+            if not full_refresh and not shallow and self._is_fresh(meta, interval, now, cutoff):
+                rep.fresh += 1
+                continue
+            if not full_refresh and sym in recent_failures and not self.store.path(sym, interval).exists():
+                # A symbol the provider has no data for (e.g. not yet listed on
+                # Yahoo) is retried after a cool-down, not on every scan.
+                rep.failed[sym] = f"skipped: provider returned no data at {recent_failures[sym]}"
+                rep.skipped_recent_failures += 1
+                continue
+            cached = None if full_refresh else self.store.load_current(sym, interval)
+            n = self.settings.incremental_overlap_bars
+            if shallow and not full_refresh and cached is not None:
+                full.append(sym)  # deeper history available: replace the cache once
+                rep.backfilled += 1
+            elif cached is None or len(cached) < n:  # incl. a cache on another price basis
+                full.append(sym)
+            else:
+                incr[sym] = cached.index[-n].date()
+        if not self.settings.network_enabled and (full or incr):
+            for sym in full + list(incr):
+                rep.failed[sym] = "network disabled (PAS_NETWORK=0); using cached data only"
+            rep.notes.append("network disabled: no downloads attempted")
+            return
+        if incr:
+            if progress:
+                progress(f"incremental download {interval}: {len(incr)} symbols")
+            self._progress(interval, state="downloading", mode="incremental", total=len(incr), done=0)
+            readjust = self._incremental(incr, interval, rep, scan_id, progress)
+            full.extend(readjust)
+        if full:
+            if progress:
+                progress(f"full download {interval}: {len(full)} symbols")
+            self._progress(interval, state="downloading", mode="full", total=len(full), done=0)
+            self._full(full, interval, rep, scan_id, progress)
+
     def _recent_failures(self, interval: str, now: datetime) -> dict[str, str]:
         since = (pd.Timestamp(now) - pd.Timedelta(minutes=self.settings.failed_symbol_retry_minutes)).isoformat()
+        if self.failures_since and self.failures_since > since:
+            since = self.failures_since
         t = db.download_errors
         with self.store.engine.connect() as conn:
             rows = conn.execute(
@@ -318,7 +380,18 @@ class MarketDataService:
             ).all()
         return {s: ts for s, ts in rows}
 
-    def _full(self, symbols: list[str], interval: str, rep: EnsureReport, scan_id: str | None) -> None:
+    def _full(self, symbols: list[str], interval: str, rep: EnsureReport, scan_id: str | None, progress: Callable[[str], None] | None = None) -> None:
+        # In batches, so every finished batch is saved (an interrupted first download
+        # resumes where it stopped) and the progress is visible while it runs.
+        size = max(1, self.settings.yahoo_batch_size)
+        for i in range(0, len(symbols), size):
+            self._full_batch(symbols[i : i + size], interval, rep, scan_id)
+            done = min(len(symbols), i + size)
+            self._progress(interval, done=done, failed=len(rep.failed))
+            if progress and len(symbols) > size:
+                progress(f"full download {interval}: {done}/{len(symbols)} symbols")
+
+    def _full_batch(self, symbols: list[str], interval: str, rep: EnsureReport, scan_id: str | None) -> None:
         remaining = list(symbols)
         periods = self.provider.default_periods(interval)
         # Tagged with the preferred period even after a fallback, so a symbol
@@ -362,11 +435,15 @@ class MarketDataService:
             else:
                 self.store.upsert_meta(sym, interval, status="error", error=err[:500], last_fetch_at=None)
 
-    def _incremental(self, starts: dict[str, date], interval: str, rep: EnsureReport, scan_id: str | None) -> list[str]:
+    def _incremental(self, starts: dict[str, date], interval: str, rep: EnsureReport, scan_id: str | None, progress: Callable[[str], None] | None = None) -> list[str]:
         readjust: list[str] = []
         ordered = sorted(starts, key=lambda s: starts[s])
         batch_size = max(1, self.settings.yahoo_batch_size)
         for i in range(0, len(ordered), batch_size):
+            if i:
+                self._progress(interval, done=i, failed=len(rep.failed))
+                if progress:
+                    progress(f"incremental download {interval}: {i}/{len(ordered)} symbols")
             batch = ordered[i : i + batch_size]
             start = min(starts[s] for s in batch)
             res = self.provider.fetch(batch, interval, start=start)
@@ -399,6 +476,7 @@ class MarketDataService:
                     error=None,
                 )
                 rep.incremental += 1
+        self._progress(interval, done=len(ordered), failed=len(rep.failed))
         return readjust
 
     def status(self) -> dict[str, Any]:

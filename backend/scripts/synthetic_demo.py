@@ -152,6 +152,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8031)
     ap.add_argument("--data-dir", type=Path, default=None)
+    ap.add_argument("--fake-openalgo-port", type=int, default=0, help="also serve a SYNTHETIC fake OpenAlgo server on this port (data-source UI checks)")
     args = ap.parse_args()
     import uvicorn
 
@@ -163,6 +164,18 @@ def main() -> None:
     settings = make_settings(root, port=args.port)
     app = create_app(settings, provider=FixtureProvider(frames(cal)), background=False, index_history=FakeHistory(cal))
     s = app.state.services
+    if args.fake_openalgo_port:
+        from app.fake_openalgo import FakeOpenAlgo, serve
+
+        fr = frames(cal)
+        fake = FakeOpenAlgo(
+            {sym: df for (sym, iv), df in fr.items() if iv == "1d"},
+            {sym: df for (sym, iv), df in fr.items() if iv == "1h"},
+            api_key="demo-openalgo-key-0001",
+            broker="fakebroker",
+        )
+        serve(fake, args.fake_openalgo_port)
+        print(f"[demo] SYNTHETIC fake OpenAlgo on http://127.0.0.1:{args.fake_openalgo_port} (API key demo-openalgo-key-0001)", flush=True)
     nifty, fno = universe_csv()
 
     def boot() -> None:

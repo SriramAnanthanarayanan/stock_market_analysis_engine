@@ -217,6 +217,16 @@ class Tracker:
                 )
                 self._event(conn, tr["track_id"], scan_id, iso(ctx.times[ctx.last]), "closed", tr["status"], None, None, {"reason": f"detection config changed ({tr['config_hash']} -> {current}); the formation is re-detected under the new rules"})
             tracks = [t for t in tracks if t["config_hash"] == current]
+            # 0b. tracks built on another price basis (the data source changed): their
+            # geometry is not comparable with these candles - closed, never continued
+            for tr in [t for t in tracks if t.get("price_basis") and t["price_basis"] != self.price_basis]:
+                conn.execute(
+                    update(db.pattern_tracks)
+                    .where(db.pattern_tracks.c.track_id == tr["track_id"])
+                    .values(state="closed", closed_reason="data_changed", closed_time=now, last_scan_id=scan_id, updated_at=now)
+                )
+                self._event(conn, tr["track_id"], scan_id, iso(ctx.times[ctx.last]), "closed", tr["status"], None, None, {"reason": f"price basis changed ({tr['price_basis']} -> {self.price_basis}): the data source was switched"})
+            tracks = [t for t in tracks if not t.get("price_basis") or t["price_basis"] == self.price_basis]
             # 1. frozen tracks: re-evaluate frozen geometry, never refit
             for tr in [t for t in tracks if t["state"] == "frozen"]:
                 tracked = self._evaluate_frozen(conn, scan_id, tr, ctx, pos, now)

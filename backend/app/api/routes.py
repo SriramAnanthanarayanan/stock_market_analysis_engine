@@ -85,6 +85,7 @@ def health(request: Request) -> dict[str, Any]:
     md = s.market_data.status()
     md["network_enabled"] = s.settings.network_enabled
     out["market_data"] = md
+    out["data_source"] = s.datasource.public(check=False)
     if md.get("last_error"):
         degraded.append("market_data")
     out["calendar"] = {"holiday_years": sorted(s.calendar.covered_years), "sources": s.calendar.sources}

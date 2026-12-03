@@ -188,15 +188,17 @@ class ScanScheduler:
         """Startup timeframes not checked/scanned yet (the one running included)."""
         return list(self._startup_pending)
 
-    def startup_scans(self) -> None:
+    def startup_scans(self, trigger: str = "startup") -> None:
+        """Check every timeframe in order and scan the ones that need it (also run after
+        a data-source switch: the changed price basis makes every timeframe rescan)."""
         self._startup_pending = list(STARTUP_ORDER)
         for tf in STARTUP_ORDER:
             try:
                 need, why = self.needs_scan(tf)
-                self.last_decisions[tf] = f"startup {'queued' if need else 'skipped'}: {why}"
+                self.last_decisions[tf] = f"{trigger} {'queued' if need else 'skipped'}: {why}"
                 if not need:
                     continue
-                scan_id, _ = self.s.scans.submit(ScanRequest(universe=SCHEDULED_UNIVERSE, timeframe=tf, trigger="startup"))
+                scan_id, _ = self.s.scans.submit(ScanRequest(universe=SCHEDULED_UNIVERSE, timeframe=tf, trigger=trigger))
                 self.s.scans.wait(scan_id)
             except Exception:
                 log.exception("startup scan %s failed", tf)
