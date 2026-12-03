@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useScanActivity } from "../lib/scanActivity";
 
 const TF_LABEL: Record<string, string> = { "1d": "1D", "1w": "1W", "4h": "4H", "1h": "1H" };
@@ -33,6 +34,9 @@ export function ScanActivityBanner() {
         </span>
       )}
       <span className="ml-auto text-muted">Pages reload by themselves when it finishes - no need to press Run scan.</span>
+      <Link to="/data" className="text-accent hover:underline" data-testid="scan-activity-details">
+        Download details →
+      </Link>
     </div>
   );
 }

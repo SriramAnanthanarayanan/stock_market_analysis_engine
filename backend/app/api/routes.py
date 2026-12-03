@@ -67,7 +67,10 @@ def _summary(scan: dict[str, Any] | None) -> dict[str, Any] | None:
 
 @router.get("/health")
 def health(request: Request) -> dict[str, Any]:
-    s = svc(request)
+    return health_payload(svc(request))
+
+
+def health_payload(s: Services) -> dict[str, Any]:
     out: dict[str, Any] = {"time": now_ist().isoformat(timespec="seconds")}
     degraded: list[str] = []
     try:

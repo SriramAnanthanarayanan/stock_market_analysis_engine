@@ -5,6 +5,7 @@ import { ChartPreviewHost } from "./components/StockChartPreview";
 import { ScanActivityBanner } from "./components/ScanActivityBanner";
 import { DataSourceBadge, DataSourceBanner } from "./components/DataSourceBanner";
 import { DataSource } from "./pages/DataSource";
+import { DataStatus } from "./pages/DataStatus";
 import { useDataSource } from "./lib/dataSource";
 import { BreakoutScanner } from "./pages/BreakoutScanner";
 import { CandlestickScanner } from "./pages/CandlestickScanner";
@@ -48,7 +49,8 @@ const NAV: { to: string; label: string; testid: string; end?: boolean; group?: s
   { to: "/stage", label: "Stage Analysis", testid: "nav-stage" },
   { to: "/history", label: "Pattern History", testid: "nav-history", group: "Research" },
   { to: "/evaluation", label: "Labels & evaluation", testid: "nav-evaluation" },
-  { to: "/data/source", label: "Data source", testid: "nav-data-source", group: "Data" },
+  { to: "/data", label: "Data status", testid: "nav-data-status", end: true, group: "Data" },
+  { to: "/data/source", label: "Data source", testid: "nav-data-source" },
 ];
 
 const navCls = ({ isActive }: { isActive: boolean }) =>
@@ -113,6 +115,7 @@ export default function App() {
             <Route path="/history" element={<History />} />
             <Route path="/evaluation" element={<Evaluation />} />
             <Route path="/data/source" element={<DataSource />} />
+            <Route path="/data" element={<DataStatus />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </main>

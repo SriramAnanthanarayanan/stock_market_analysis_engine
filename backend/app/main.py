@@ -53,10 +53,14 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     from .api.darvas import router as darvas_router
     from .api.fno import router as fno_router
     from .api.datasource import router as datasource_router
+    from .api.data import router as data_router
     from .api.routes import router
     from .services import Services
 
     services = Services(settings, provider=provider, **services_kwargs)
+    from .datastatus import install_log_tail
+
+    install_log_tail()  # last log lines for the debug export
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -88,6 +92,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     app.include_router(darvas_router)
     app.include_router(fno_router)
     app.include_router(datasource_router)
+    app.include_router(data_router)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

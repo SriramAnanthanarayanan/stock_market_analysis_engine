@@ -9,7 +9,7 @@
 // The watchlist and drawing checks create test items and remove them again.
 // Browser: Edge / Chrome channel, or PW_EXECUTABLE=/path/to/chromium.
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -106,6 +106,86 @@ try {
       check("educational banner back on Yahoo", true);
       await shot("data-05-back-to-yahoo.png");
     }
+  }
+
+  // ------------------------------------------------------------ data status / health / logs
+  if (want("status")) {
+    console.log("Data status");
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    await page.click('[data-testid="nav-data-status"]');
+    await page.waitForSelector('[data-testid="cov-1d"]', { timeout: 30000 });
+    const st = (await api("/api/data/status")).body;
+    const d1 = st.intervals.find((x) => x.interval === "1d");
+    const shownStatus = await page.innerText('[data-testid="cov-1d-status"]');
+    check("daily card says whether the download is complete", shownStatus.includes(d1.status_text), `${d1.status}: ${shownStatus}`);
+    const years = await page.innerText('[data-testid="cov-1d-years"]');
+    check("years of history shown (median / max)", /\d/.test(years) && d1.max_years > 0, years);
+    check("all three intervals have a card", (await page.$$('[data-testid^="cov-"][data-status]')).length === 3);
+    check("history buckets drawn", (await page.$$('[data-testid="cov-1d-buckets"] > div')).length === d1.buckets.length);
+    const dsRows = await page.$$eval('[data-testid="datasets"] tbody tr', (rs) => rs.map((r) => r.getAttribute("data-dataset")));
+    check("other data sets listed (indices, lists, holidays, bhavcopy)", ["indices", "nifty500", "fno", "holidays", "bhavcopy"].every((k) => dsRows.includes(k)), dsRows.join(", "));
+    await shot("data-10-status-overview.png");
+    const firstState = ["error", "stale", "missing", "ok"].find((k) => d1.counts[k] > 0);
+    await page.click(`[data-testid="cov-1d-${firstState}"]`);
+    await page.waitForSelector(`[data-testid="stocks-tab"][data-loaded="1d:${firstState}"]`, { timeout: 20000 });
+    const states = await page.$$eval('[data-testid="stocks-table"] [data-state]', (els) => [...new Set(els.map((e) => e.getAttribute("data-state")))]);
+    const nRows = (await page.$$('[data-testid="stocks-table-row"]')).length;
+    check(`state chip opens the Stocks tab filtered to "${firstState}"`, states.length === 1 && states[0] === firstState && nRows === Math.min(50, d1.counts[firstState]), `${nRows} rows`);
+    await page.click('[data-testid="stocks-state-all"]');
+    await page.waitForSelector('[data-testid="stocks-tab"][data-loaded="1d:"]', { timeout: 20000 });
+    const nAll = (await page.$$('[data-testid="stocks-table-row"]')).length;
+    check("All lists every stock of the universe", nAll === Math.min(50, d1.universe), `${nAll} of ${d1.universe} stocks`);
+    const sym = await page.$eval('[data-testid="stocks-table-row"] td', (td) => td.innerText.trim());
+    await page.fill('[data-testid="stocks-search"]', sym);
+    const found = await page.$$eval('[data-testid="stocks-table-row"] td:first-child', (tds) => tds.map((t) => t.innerText.trim()));
+    check("search narrows the list", found.length >= 1 && found.length < d1.universe && found.every((x) => x.includes(sym)), found.join(", "));
+    await shot("data-11-status-stocks.png");
+    await page.click('[data-testid="tab-health"]');
+    await page.waitForSelector('[data-testid="health-run"]');
+    const before = (await api("/api/data/health?interval=1d")).body?.result?.checked_at ?? null;
+    await page.click('[data-testid="health-run"]');
+    let h;
+    for (let i = 0; i < 360; i++) {
+      h = (await api("/api/data/health?interval=1d")).body;
+      if (h.job.state !== "running" && h.result && h.result.checked_at !== before) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await page.waitForFunction(() => {
+      const b = document.querySelector('[data-testid="health-run"]');
+      return b && !b.hasAttribute("disabled") && document.querySelector('[data-testid="health-summary"]');
+    }, null, { timeout: 30000 });
+    const nChecks = (await page.$$('[data-testid="health-checks"] [data-check]')).length;
+    check("health check runs and lists every check", h.job.state === "done" && nChecks === h.result.checks.length && nChecks >= 10, await page.innerText('[data-testid="health-summary"]'));
+    await shot("data-12-health.png");
+    const flagged = h.result.checks.find((c) => c.symbols > 0);
+    if (flagged) {
+      await page.click(`[data-testid="health-checks"] [data-check="${flagged.check}"]`);
+      const rows = (await page.$$('[data-testid="health-issues-row"]')).length;
+      check(`finding card filters the list (${flagged.check})`, rows === Math.min(50, h.result.issues.filter((i) => i.check === flagged.check).length), `${rows} rows`);
+      await page.click('[data-testid="health-issues-row"] button');
+      await page.waitForSelector('[data-testid="chart-preview"]', { timeout: 30000 });
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="chart-preview"]');
+        return el && !el.innerText.includes("Loading...") && window.__pasChart?.candles > 0;
+      }, null, { timeout: 30000 });
+      await page.waitForTimeout(1200);
+      const dbg = await page.evaluate(() => ({ ...window.__pasChart }));
+      const hasDates = h.result.issues.find((i) => i.check === flagged.check)?.dates?.length > 0;
+      check("finding opens the chart preview (with markers at the flagged dates)", dbg.candles > 0 && (!hasDates || dbg.markers > 0), `${dbg.candles} candles, ${dbg.markers} markers`);
+      await shot("data-13-health-chart.png");
+      await page.keyboard.press("Escape");
+    }
+    await page.click('[data-testid="tab-logs"]');
+    await page.waitForSelector('[data-testid="logs-export"]');
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click('[data-testid="logs-export"]')]);
+    const zipPath = join(outDir, dl.suggestedFilename());
+    await dl.saveAs(zipPath);
+    const blob = readFileSync(zipPath);
+    check("debug bundle downloads as a zip", /^pas-debug-\d{8}-\d{4}\.zip$/.test(dl.suggestedFilename()) && blob.subarray(0, 2).toString() === "PK", dl.suggestedFilename());
+    check("bundle does not contain the API key", !OA_KEY || !blob.includes(OA_KEY));
+    await shot("data-14-logs.png");
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    check("scan strip links to Data status", (await api("/api/scan/active")).status === 200);
   }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));

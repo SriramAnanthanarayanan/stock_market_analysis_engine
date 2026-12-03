@@ -107,6 +107,12 @@ class Services:
 
         self.fno = FnoService(self)
         self._index_lock = threading.Lock()
+        # Data status / health checks / debug export (app/datastatus.py)
+        from .datastatus import HealthChecker
+
+        self.health = HealthChecker(self)
+        self.extra_dataset_status: list[Any] = []  # callables adding rows to the Data status page
+        self.split_actions = None  # symbol -> split / bonus actions (corporate actions), for health checks
         self.scheduler = None  # set by startup when enabled
         self.bootstrap_state: dict[str, Any] = {"state": "pending"}
 
