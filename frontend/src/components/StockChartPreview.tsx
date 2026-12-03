@@ -8,6 +8,7 @@ import { useChartTerminal } from "../charts/useChartTerminal";
 import { fmtBarTime, fmtNum, fmtPct } from "../lib/format";
 import { ChartOpenerProvider, explorerUrl, type ChartRequest } from "../lib/openChart";
 import { isTyping, locateChart, markChartRow, stepChart, useChartKey } from "../lib/chartNav";
+import { WatchlistButton } from "./WatchlistButton";
 import { CHART_TIMEFRAMES, isMultiMonth, type ChartTimeframe } from "../lib/timeframes";
 import { ExplorerView, PerformanceStrip } from "../pages/Explorer";
 import { ChartTerminalBar } from "./ChartTerminalBar";
@@ -273,6 +274,7 @@ function PreviewDrawer({
               <NavButtons nav={nav} onStep={onStep} />
             </span>
           )}
+          <WatchlistButton symbol={req.symbol} instrument={instrument} timeframe={req.timeframe} />
           <button className="btn h-7" onClick={onExpand} title="Open the full charting terminal (fullscreen); close it to come back here" data-testid="preview-expand">
             ⤢ Expand
           </button>

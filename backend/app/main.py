@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     from .api.fno import router as fno_router
     from .api.datasource import router as datasource_router
     from .api.data import router as data_router
+    from .api.watchlist import router as watchlist_router
     from .api.routes import router
     from .services import Services
 
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     app.include_router(fno_router)
     app.include_router(datasource_router)
     app.include_router(data_router)
+    app.include_router(watchlist_router)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

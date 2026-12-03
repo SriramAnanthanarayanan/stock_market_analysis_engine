@@ -111,6 +111,10 @@ class Services:
         from .datastatus import HealthChecker
 
         self.health = HealthChecker(self)
+        # Watchlist: categories, items, notes journal (app/watchlist.py)
+        from .watchlist import WatchlistService
+
+        self.watchlist = WatchlistService(self)
         self.extra_dataset_status: list[Any] = []  # callables adding rows to the Data status page
         self.split_actions = None  # symbol -> split / bonus actions (corporate actions), for health checks
         self.scheduler = None  # set by startup when enabled

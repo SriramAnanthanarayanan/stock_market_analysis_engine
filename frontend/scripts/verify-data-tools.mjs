@@ -187,6 +187,146 @@ try {
     await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
     check("scan strip links to Data status", (await api("/api/scan/active")).status === 200);
   }
+
+  // ------------------------------------------------------------ watchlist
+  if (want("watchlist")) {
+    console.log("Watchlist");
+    // a test user of its own (X-PAS-User): the real watchlist ("local") is never touched
+    const WL_USER = "verify-watchlist";
+    const wl = async (path, init = {}) => {
+      const r = await fetch(`${base}${path}`, { ...init, headers: { "Content-Type": "application/json", "X-PAS-User": WL_USER } });
+      return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null) };
+    };
+    const wipe = async () => {
+      const cur = (await wl("/api/watchlist")).body;
+      for (const it of cur.items) await wl(`/api/watchlist/items/${it.id}`, { method: "DELETE" });
+      for (const c of cur.categories) await wl(`/api/watchlist/categories/${c.id}`, { method: "DELETE" });
+    };
+    await wipe();
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
+    await ctx.addInitScript((u) => window.localStorage.setItem("pas.drawingUser.v1", u), WL_USER);
+    const wp = await ctx.newPage();
+    wp.on("pageerror", (e) => errors.push(String(e)));
+    wp.on("response", (r) => r.status() >= 500 && errors.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`));
+    wp.on("dialog", (d) => d.accept());
+    const wshot = (name) => wp.screenshot({ path: join(outDir, name), fullPage: false });
+    const ready = async () => {
+      await wp.waitForSelector('[data-testid="chart-preview"]', { timeout: 30000 });
+      await wp.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="chart-preview"]');
+        return el && !el.innerText.includes("Loading...") && window.__pasChart?.candles > 0;
+      }, null, { timeout: 30000 });
+    };
+    await wp.goto(`${base}/vcp`, { waitUntil: "domcontentloaded" });
+    await wp.waitForSelector('[data-testid="symbol-link"]', { timeout: 30000 });
+    await wp.click('[data-testid="symbol-link"]');
+    await ready();
+    const sym1 = await wp.getAttribute('[data-testid="chart-preview"]', "data-symbol");
+    check("preview shows the watchlist button (not in the list yet)", (await wp.getAttribute('[data-testid="wl-button"]', "data-in")) === "false", sym1);
+    await wp.keyboard.press("w");
+    await wp.waitForSelector('[data-testid="wl-popover"]');
+    check("W opens the watchlist panel", true);
+    await wp.fill('[data-testid="wl-reason"]', "VCP near pivot (test)");
+    await wp.fill('[data-testid="wl-new-cat"]', "Test VCP");
+    await wp.click('[data-testid="wl-new-cat-add"]');
+    await wp.waitForFunction(() => document.querySelector('[data-testid="wl-button"]')?.getAttribute("data-in") === "true", null, { timeout: 15000 });
+    check("new category created and the stock added to it", /Test VCP/.test(await wp.innerText('[data-testid="wl-button"]')));
+    await wp.fill('[data-testid="wl-note"]', "Pivot test note: volume must expand");
+    await wp.click('[data-testid="wl-note-save"]');
+    await wp.waitForFunction(() => /Note saved/.test(document.querySelector('[data-testid="wl-msg"]')?.textContent ?? ""), null, { timeout: 15000 });
+    check("note saved from the preview", true);
+    await wshot("wl-01-preview-panel.png");
+    await wp.keyboard.press("Escape");
+    check("Esc closes the panel, the preview stays", !(await wp.isVisible('[data-testid="wl-popover"]')) && (await wp.isVisible('[data-testid="chart-preview"]')));
+    await wp.keyboard.press(" ");
+    await wp.waitForFunction((s) => document.querySelector('[data-testid="chart-preview"]')?.getAttribute("data-symbol") !== s, sym1, { timeout: 20000 });
+    await ready();
+    const sym2 = await wp.getAttribute('[data-testid="chart-preview"]', "data-symbol");
+    check("Space steps to the next stock: its own watchlist state", (await wp.getAttribute('[data-testid="wl-button"]', "data-in")) === "false", sym2);
+    await wp.click('[data-testid="wl-button"]');
+    await wp.click('[data-testid="wl-popover"] input[type="checkbox"][data-category="Test VCP"]');
+    await wp.waitForFunction(() => document.querySelector('[data-testid="wl-button"]')?.getAttribute("data-in") === "true", null, { timeout: 15000 });
+    const item2 = (await wl("/api/watchlist")).body.items.find((x) => x.symbol === sym2);
+    await wp.selectOption(`[data-testid="wl-status-${item2.id}"]`, "ready");
+    await wp.waitForFunction(() => /Status updated/.test(document.querySelector('[data-testid="wl-msg"]')?.textContent ?? ""), null, { timeout: 15000 });
+    check("tick adds the next stock, status set to Ready", (await wl("/api/watchlist")).body.items.find((x) => x.symbol === sym2)?.status === "ready");
+    await wp.keyboard.press("Escape");
+    await wp.keyboard.press("Escape");
+    await wp.waitForSelector('[data-testid="chart-preview"]', { state: "detached", timeout: 10000 });
+    // ---- the Watchlist page
+    await wp.click('[data-testid="nav-watchlist"]');
+    await wp.waitForSelector('[data-testid="wl-table-row"]', { timeout: 20000 });
+    const rows = await wp.$$eval('[data-testid="wl-table-row"] [data-testid="symbol-link"]', (els) => els.map((e) => e.getAttribute("data-symbol")));
+    check("Watchlist page lists both stocks", rows.length === 2 && rows.includes(sym1) && rows.includes(sym2), rows.join(", "));
+    const cat1 = (await wl("/api/watchlist")).body.categories.find((c) => c.name === "Test VCP");
+    check("category sidebar shows the count", /Test VCP/.test(await wp.innerText(`[data-testid="wl-cat-row-${cat1.id}"]`)) && /2/.test(await wp.innerText(`[data-testid="wl-cat-row-${cat1.id}"]`)));
+    const item1 = (await wl("/api/watchlist")).body.items.find((x) => x.symbol === sym1);
+    await wp.goto(`${base}/watchlist?item=${item1.id}`, { waitUntil: "domcontentloaded" });
+    await wp.waitForSelector(`[data-testid="wl-detail"][data-item="${item1.id}"]`, { timeout: 20000 });
+    const kinds = await wp.$$eval('[data-testid="wl-notes"] li', (els) => els.map((e) => e.getAttribute("data-kind")));
+    check("journal shows the added entry and the note", kinds.includes("added") && kinds.includes("note"), kinds.join(", "));
+    const last = item1.last_close;
+    await wp.fill('[data-testid="wl-entry"]', (last * 1.02).toFixed(2));
+    await wp.fill('[data-testid="wl-stop"]', (last * 0.95).toFixed(2));
+    await wp.fill('[data-testid="wl-target"]', (last * 1.23).toFixed(2));
+    await wp.click('[data-testid="wl-levels-save"]');
+    await wp.waitForFunction(() => /R:R/.test(document.querySelector('[data-testid="wl-levels-info"]')?.textContent ?? ""), null, { timeout: 15000 });
+    check("trade levels saved: R:R and distance to stop shown", /R:R 3\.0/.test(await wp.innerText('[data-testid="wl-levels-info"]')), await wp.innerText('[data-testid="wl-levels-info"]'));
+    await wp.click('[data-testid="wl-detail-status-in_trade"]');
+    await wp.waitForFunction(() => document.querySelector('[data-testid="wl-detail-status-in_trade"]')?.classList.contains("chip-on"), null, { timeout: 15000 });
+    await wp.fill('[data-testid="wl-note-input"]', "Entered on the breakout day (test)");
+    await wp.click('[data-testid="wl-note-add"]');
+    await wp.waitForFunction(() => /Entered on the breakout day/.test(document.querySelector('[data-testid="wl-notes"]')?.textContent ?? ""), null, { timeout: 15000 });
+    const k2 = await wp.$$eval('[data-testid="wl-notes"] li', (els) => els.map((e) => e.getAttribute("data-kind")));
+    check("status change, levels and the new note are in the journal", ["status", "levels", "note"].every((k) => k2.includes(k)), k2.join(", "));
+    const firstNote = await wp.getAttribute('[data-testid="wl-notes"] li[data-kind="note"]', "data-note");
+    await wp.click(`[data-testid="wl-note-edit-${firstNote}"]`);
+    await wp.fill('[data-testid="wl-note-edit-input"]', "Entered on the breakout day (test, edited)");
+    await wp.click('[data-testid="wl-note-edit-save"]');
+    await wp.waitForFunction(() => /\(edited\)/.test(document.querySelector('[data-testid="wl-notes"]')?.textContent ?? ""), null, { timeout: 15000 });
+    check("a note can be edited", true);
+    await wshot("wl-02-page-detail.png");
+    await wp.click('[data-testid="wl-open-chart"]');
+    await ready();
+    await wp.waitForTimeout(800);
+    const dbg = await wp.evaluate(() => ({ ...window.__pasChart }));
+    check("Chart opens the preview with entry / stop / target lines and the added marker", dbg.overlayShapes >= 3 && dbg.markers >= 1, `${dbg.overlayShapes} shapes, ${dbg.markers} markers`);
+    await wshot("wl-03-chart-levels.png");
+    await wp.keyboard.press("Escape");
+    await wp.waitForSelector('[data-testid="chart-preview"]', { state: "detached", timeout: 10000 });
+    // categories: add, move, delete with move
+    await wp.fill('[data-testid="wl-add-cat"]', "Test Later");
+    await wp.click('[data-testid="wl-add-cat-btn"]');
+    await wp.waitForFunction(() => [...document.querySelectorAll('[data-testid^="wl-cat-row-"]')].some((e) => e.getAttribute("data-name") === "Test Later"), null, { timeout: 15000 });
+    const cat2 = (await wl("/api/watchlist")).body.categories.find((c) => c.name === "Test Later");
+    await wp.selectOption('[data-testid="wl-detail-cat"]', String(cat2.id));
+    await wp.waitForFunction((id) => /1/.test(document.querySelector(`[data-testid="wl-cat-row-${id}"]`)?.textContent ?? ""), cat2.id, { timeout: 15000 });
+    check("item moved to another category", (await wl("/api/watchlist")).body.items.find((x) => x.symbol === sym1)?.category_id === cat2.id);
+    await wp.hover(`[data-testid="wl-cat-row-${cat1.id}"]`);
+    await wp.click(`[data-testid="wl-cat-del-${cat1.id}"]`);
+    await wp.waitForSelector('[data-testid="wl-cat-delete-box"]');
+    await wp.selectOption('[data-testid="wl-cat-move-to"]', String(cat2.id));
+    await wp.click('[data-testid="wl-cat-delete-confirm"]');
+    await wp.waitForSelector(`[data-testid="wl-cat-row-${cat1.id}"]`, { state: "detached", timeout: 15000 });
+    const after = (await wl("/api/watchlist")).body;
+    check("deleting a category moves its stocks (nothing lost)", after.categories.length === 1 && after.items.length === 2 && after.items.every((x) => x.category_id === cat2.id));
+    await wp.click('[data-testid="wl-status-filter-in_trade"]');
+    check("status filter", (await wp.$$('[data-testid="wl-table-row"]')).length === 1);
+    await wp.click('[data-testid="wl-status-filter-all"]');
+    const [dl] = await Promise.all([wp.waitForEvent("download", { timeout: 30000 }), wp.click('[data-testid="wl-export-csv"]')]);
+    const csvPath = join(outDir, dl.suggestedFilename());
+    await dl.saveAs(csvPath);
+    const csvText = readFileSync(csvPath, "utf-8");
+    check("CSV export has both stocks", csvText.split("\n").filter((l) => l.trim()).length === 3 && csvText.includes(sym1) && csvText.includes("Test Later"));
+    await wshot("wl-04-page.png");
+    await wp.click('[data-testid="wl-delete-item"]');
+    await wp.waitForFunction(() => document.querySelectorAll('[data-testid="wl-table-row"]').length === 1, null, { timeout: 15000 });
+    check("Remove from watchlist (after confirm)", (await wl("/api/watchlist")).body.items.length === 1);
+    const local = (await api("/api/watchlist")).body;
+    check("the local user's watchlist is untouched by the test user", !local.items.some((x) => x.reason === "VCP near pivot (test)"));
+    await wipe();
+    await ctx.close();
+  }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));
 } finally {

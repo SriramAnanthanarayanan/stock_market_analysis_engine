@@ -920,6 +920,67 @@ market_data_saved = Table(
 
 DATASOURCE_TABLES = [app_settings, market_data_saved]
 
+# Watchlist (migration 14): user-defined categories, the stocks / indices in them with a
+# status, optional trade levels and a review date, and a notes journal per item. User
+# data like drawings (hard rule 11): removed only by the user's delete action; per user
+# (``owner`` = the X-PAS-User header, default "local"). docs/watchlist.md.
+watchlist_categories = Table(
+    "watchlist_categories",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("owner", String, nullable=False),
+    Column("name", String, nullable=False),
+    Column("color", String, nullable=False),
+    Column("description", Text),
+    Column("sort_order", Integer, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+Index("ux_watchlist_categories_name", watchlist_categories.c.owner, watchlist_categories.c.name, unique=True)
+
+watchlist_items = Table(
+    "watchlist_items",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("owner", String, nullable=False),
+    Column("category_id", Integer, nullable=False),
+    Column("symbol", String, nullable=False),
+    Column("instrument", String, nullable=False),  # stock | index
+    Column("status", String, nullable=False),  # watching | ready | in_trade | closed | dropped
+    Column("reason", Text),  # the setup in one line ("VCP 3T near pivot")
+    Column("timeframe", String),  # chart timeframe when added
+    Column("source", String),  # page / scanner it was added from
+    Column("added_at", String, nullable=False),
+    Column("added_price", Float),  # last completed daily close when added (as seen then)
+    Column("added_price_date", String),
+    Column("added_price_basis", String),
+    Column("entry_price", Float),
+    Column("stop_price", Float),
+    Column("target_price", Float),
+    Column("review_on", String),  # date to look at the chart again
+    Column("version", Integer, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+Index("ux_watchlist_items_member", watchlist_items.c.owner, watchlist_items.c.category_id, watchlist_items.c.instrument, watchlist_items.c.symbol, unique=True)
+Index("ix_watchlist_items_symbol", watchlist_items.c.owner, watchlist_items.c.symbol)
+
+watchlist_notes = Table(
+    "watchlist_notes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("item_id", Integer, nullable=False),
+    Column("owner", String, nullable=False),
+    Column("kind", String, nullable=False),  # note | added | status | moved | levels
+    Column("text", Text, nullable=False),
+    Column("price", Float),  # last daily close when written
+    Column("price_date", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String),  # set when the user edits the note
+)
+Index("ix_watchlist_notes_item", watchlist_notes.c.item_id)
+
+WATCHLIST_TABLES = [watchlist_categories, watchlist_items, watchlist_notes]
+
 
 def _migration_1(conn: Connection) -> None:
     metadata.create_all(conn, tables=V1_TABLES, checkfirst=True)
@@ -1048,6 +1109,11 @@ def _migration_13(conn: Connection) -> None:
     metadata.create_all(conn, tables=DATASOURCE_TABLES, checkfirst=True)
 
 
+def _migration_14(conn: Connection) -> None:
+    """Watchlist: categories, items, notes journal. New tables only."""
+    metadata.create_all(conn, tables=WATCHLIST_TABLES, checkfirst=True)
+
+
 # Append-only. Never edit a released migration; add a new one instead.
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (1, "initial schema: universe, market data metadata, scans, detections, geometry, lifecycle", _migration_1),
@@ -1063,6 +1129,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (11, "recent-IPO universe: NSE past public issues (issue price, IPO listing date, mainboard / SME)", _migration_11),
     (12, "ipo_listings.split_factor / splits_checked_at: split / bonus factor since the IPO listing", _migration_12),
     (13, "data source settings (Yahoo / broker via OpenAlgo) and saved cache metadata of the inactive source", _migration_13),
+    (14, "watchlist: user-defined categories, items (status, trade levels, review date), notes journal", _migration_14),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

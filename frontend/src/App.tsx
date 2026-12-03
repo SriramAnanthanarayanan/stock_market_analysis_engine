@@ -6,6 +6,7 @@ import { ScanActivityBanner } from "./components/ScanActivityBanner";
 import { DataSourceBadge, DataSourceBanner } from "./components/DataSourceBanner";
 import { DataSource } from "./pages/DataSource";
 import { DataStatus } from "./pages/DataStatus";
+import { Watchlist } from "./pages/Watchlist";
 import { useDataSource } from "./lib/dataSource";
 import { BreakoutScanner } from "./pages/BreakoutScanner";
 import { CandlestickScanner } from "./pages/CandlestickScanner";
@@ -30,6 +31,7 @@ import { RRG } from "./pages/RRG";
 import { StageAnalysis } from "./pages/StageAnalysis";
 
 const NAV: { to: string; label: string; testid: string; end?: boolean; group?: string }[] = [
+  { to: "/watchlist", label: "Watchlist", testid: "nav-watchlist", group: "My work" },
   { to: "/confluence", label: "Confluence Dashboard", testid: "nav-confluence", group: "Confluence" },
   { to: "/", label: "Pattern Scanner", testid: "nav-scanner", end: true, group: "Scanners" },
   { to: "/candlesticks", label: "Candlestick Scanner", testid: "nav-candlesticks" },
@@ -116,6 +118,7 @@ export default function App() {
             <Route path="/evaluation" element={<Evaluation />} />
             <Route path="/data/source" element={<DataSource />} />
             <Route path="/data" element={<DataStatus />} />
+            <Route path="/watchlist" element={<Watchlist />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </main>

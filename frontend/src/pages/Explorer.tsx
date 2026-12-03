@@ -15,6 +15,7 @@ import { ErrorNote, FnoBadge, KV, Panel, QualityCell, StatusBadge } from "../com
 import { fmtBarTime, fmtNum, fmtPct, humanize } from "../lib/format";
 import { CATEGORY_LABELS } from "../lib/status";
 import { useChartKey } from "../lib/chartNav";
+import { WatchlistButton } from "../components/WatchlistButton";
 
 type Toggles = { overlay: boolean; swings: boolean; sr: boolean };
 
@@ -338,6 +339,7 @@ export function ExplorerView(props: ExplorerViewProps) {
             <QualityCell score={det.quality} label={det.quality_label} />
           </div>
         )}
+        <WatchlistButton symbol={symbol.toUpperCase()} instrument="stock" timeframe={timeframe} />
         <div className="ml-auto text-right text-[11px] text-muted">
           {data?.source === "adhoc" ? "Computed on demand (no stored scan)" : data?.scan_id ? `Scan ${data.scan_id}` : ""}
           {data?.data_cutoff && <div>Data cutoff {fmtBarTime(data.data_cutoff, "1h")}</div>}
