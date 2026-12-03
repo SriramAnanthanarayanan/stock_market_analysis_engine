@@ -33,6 +33,9 @@ export interface ChartDebugInfo {
   drawingTool: string;
   overlayLines: number;
   rsLinePoints: number;
+  /** NSE delivery % pane (lib/delivery) and its bars with a value. */
+  deliveryPane: boolean;
+  deliveryPoints: number;
   visibleFrom: number | null;
   visibleTo: number | null;
   partialCandle: boolean;
@@ -82,6 +85,8 @@ export const chartDebug: ChartDebugInfo = {
   drawingTool: "none",
   overlayLines: 0,
   rsLinePoints: 0,
+  deliveryPane: false,
+  deliveryPoints: 0,
   visibleFrom: null,
   visibleTo: null,
   partialCandle: false,

@@ -119,6 +119,13 @@ class ScanScheduler:
             self.last_decisions["fno_bhavcopy"] = f"{now_ist():%Y-%m-%d %H:%M} {self.s.fno.scheduled_refresh()}"
         except Exception:
             log.exception("F&O bhavcopy refresh failed")
+        # delivery % of every stock (same equity file; waits for the F&O update, reads its cache)
+        if getattr(self.s, "delivery", None) is None:
+            return
+        try:
+            self.last_decisions["delivery"] = f"{now_ist():%Y-%m-%d %H:%M} {self.s.delivery.scheduled_refresh()}"
+        except Exception:
+            log.exception("delivery refresh failed")
 
     def status(self) -> dict[str, Any]:
         return {

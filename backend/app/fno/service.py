@@ -177,6 +177,7 @@ class FnoService:
                 equity = parse_equity(eq_text)
             except (ParseError, ValueError) as exc:
                 notes.append(f"equity bhavcopy: {exc}")
+            self._store_delivery(d, eq_text)
         idx_text = self._load_csv("idx", d, index_url(d), network)
         if idx_text is not None:
             try:
@@ -211,6 +212,17 @@ class FnoService:
             error="; ".join(notes) or None,
         )
         return "ok"
+
+    def _store_delivery(self, d: date, eq_text: str) -> None:
+        """Delivery % of every stock from the equity file just loaded (app/delivery.py);
+        informational, never part of the selection."""
+        delivery = getattr(self.s, "delivery", None)
+        if delivery is None:
+            return
+        try:
+            delivery.store_text(d, eq_text)
+        except Exception as exc:  # a delivery problem never fails the F&O ingest
+            log.info("delivery %s from the F&O ingest: %s", d, exc)
 
     # ------------------------------------------------------------ selection runs
     def _rows(self, d: date, prev: date, df: pd.DataFrame) -> list[dict[str, Any]]:

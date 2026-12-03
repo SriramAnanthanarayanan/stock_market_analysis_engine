@@ -8,6 +8,7 @@ import { DataSource } from "./pages/DataSource";
 import { DataStatus } from "./pages/DataStatus";
 import { Watchlist } from "./pages/Watchlist";
 import { IndustryGroups } from "./pages/IndustryGroups";
+import { Delivery } from "./pages/Delivery";
 import { useDataSource } from "./lib/dataSource";
 import { BreakoutScanner } from "./pages/BreakoutScanner";
 import { CandlestickScanner } from "./pages/CandlestickScanner";
@@ -47,6 +48,7 @@ const NAV: { to: string; label: string; testid: string; end?: boolean; group?: s
   { to: "/breakouts", label: "Breakout Scanner", testid: "nav-breakouts" },
   { to: "/indicators", label: "Indicator Scanner", testid: "nav-indicators" },
   { to: "/groups", label: "Industry Groups", testid: "nav-groups", group: "Markets" },
+  { to: "/delivery", label: "Delivery %", testid: "nav-delivery" },
   { to: "/rrg", label: "RRG", testid: "nav-rrg" },
   { to: "/fno", label: "F&O OI Buildup", testid: "nav-fno" },
   { to: "/indices", label: "Index Analysis", testid: "nav-indices" },
@@ -122,6 +124,7 @@ export default function App() {
             <Route path="/data" element={<DataStatus />} />
             <Route path="/watchlist" element={<Watchlist />} />
             <Route path="/groups" element={<IndustryGroups />} />
+            <Route path="/delivery" element={<Delivery />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </main>

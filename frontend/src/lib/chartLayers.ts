@@ -10,7 +10,7 @@
 //   drawings are not overlays and stay as they are.
 import type { ChartPrefs } from "./prefs";
 
-type Flag = "showPattern" | "showContext" | "showLabels" | "showVolume" | "showDrawings" | "showRsi" | "showAtr" | "showMarubozu" | "showDailyLevels" | "showBreakouts" | "showDivergence" | "showRsLine" | "showStage" | "showVcp" | "showIpo" | "showMultiYear";
+type Flag = "showPattern" | "showContext" | "showLabels" | "showVolume" | "showDrawings" | "showRsi" | "showAtr" | "showMarubozu" | "showDailyLevels" | "showBreakouts" | "showDivergence" | "showRsLine" | "showStage" | "showVcp" | "showIpo" | "showMultiYear" | "showDelivery";
 
 export interface LayerDef {
   key: string;
@@ -37,6 +37,7 @@ export const LAYERS: LayerDef[] = [
   { key: "rsi", label: "RSI pane", flag: "showRsi", group: "panes", title: "RSI pane" },
   { key: "atr", label: "ATR pane", flag: "showAtr", group: "panes", title: "ATR pane" },
   { key: "rs", label: "RS Line pane", flag: "showRsLine", group: "panes", title: "RS Line vs NIFTY 50" },
+  { key: "delivery", label: "Delivery % pane", flag: "showDelivery", group: "panes", title: "NSE delivery %: deliverable / traded quantity per session (1D) or week (1W); bright = above the previous 20-session average, grey = trade-for-trade series or incomplete week" },
 ];
 
 const BY_KEY = new Map(LAYERS.map((l) => [l.key, l]));
@@ -57,6 +58,7 @@ const SHOW_TOKENS: Record<string, string[]> = {
   vcp: ["vcp"],
   ipo: ["ipo"],
   multiyear: ["multiyear"],
+  delivery: ["delivery"],
   ema: ["ema:20", "ema:50", "ema:200"],
 };
 

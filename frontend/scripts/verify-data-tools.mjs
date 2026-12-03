@@ -411,6 +411,68 @@ try {
     const ds = (await api("/api/data/status")).body.datasets.find((x) => x.key === "industry");
     check("Data status lists the industry classification", !!ds && ds.detail.includes(`${sector.classification.classified} of`), ds?.detail);
   }
+
+  // ------------------------------------------------------------ delivery %
+  if (want("delivery")) {
+    const rowsOf = async () => (await page.$$('[data-testid="delivery-table-row"]')).length;
+    const scr = (await api("/api/delivery/screen?universe=all&avg_sessions=20")).body;
+    const st = (await api("/api/delivery/status")).body;
+    const noT2T = scr.items.filter((x) => !x.t2t);
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    await page.click('[data-testid="nav-delivery"]');
+    await page.waitForSelector('[data-testid="delivery-table-row"]', { timeout: 30000 });
+    check("delivery page lists the latest session (trade-for-trade hidden)", (await rowsOf()) === noT2T.length && scr.asof, `${noT2T.length} rows, session ${scr.asof}`);
+    check("stored sessions shown", (await page.innerText('[data-testid="delivery-status"]')).includes(`${st.sessions}`), `${st.sessions} sessions`);
+    const firstSym = await page.getAttribute('[data-testid="delivery-table-row"]:first-child [data-testid="symbol-link"]', "data-symbol");
+    const top = [...noT2T].filter((x) => x.deliv_qty_ratio !== null).sort((a, b) => b.deliv_qty_ratio - a.deliv_qty_ratio)[0];
+    check("sorted by deliverable quantity vs its average", firstSym === top.symbol, `${top.symbol} ${top.deliv_qty_ratio}x`);
+    await shot("delivery-01-page.png");
+    await page.click('[data-testid="delivery-preset-high"]');
+    const high = noT2T.filter((x) => (x.deliv_per ?? -1) >= 60).length;
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="delivery-table-row"]').length === n, high, { timeout: 15000 });
+    check("preset: delivery >= 60 %", (await rowsOf()) === high, `${high} rows`);
+    await page.click('[data-testid="delivery-preset-spike"]');
+    const spike = noT2T.filter((x) => (x.deliv_qty_ratio ?? -1) >= 2).length;
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="delivery-table-row"]').length === n, spike, { timeout: 15000 });
+    check("preset: delivery spike >= 2x", (await rowsOf()) === spike && spike > 0, `${spike} rows`);
+    await page.click('[data-testid="delivery-preset-none"]');
+    await page.uncheck('[data-testid="delivery-hide-t2t"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="delivery-table-row"]').length === n, scr.items.length, { timeout: 15000 });
+    const t2t = scr.items.find((x) => x.t2t);
+    check("trade-for-trade rows can be shown (marked T2T)", !t2t || (await page.innerText('[data-testid="delivery-table"]')).includes("T2T"), t2t?.symbol);
+    const fno = (await api("/api/delivery/screen?universe=fno&avg_sessions=20")).body;
+    await page.click('[data-testid="delivery-universe-fno"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="delivery-table-row"]').length === n, fno.items.length, { timeout: 15000 });
+    check("universe filter (F&O)", (await rowsOf()) === fno.items.length, `${fno.items.length} rows`);
+    await page.click('[data-testid="delivery-universe-all"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="delivery-table-row"]').length === n, scr.items.length, { timeout: 15000 });
+    // chart preview with the delivery pane
+    const sym = top.symbol;
+    await page.click(`[data-testid="delivery-table-row"] [data-symbol="${sym}"]`);
+    await page.waitForSelector('[data-testid="chart-preview"]', { timeout: 30000 });
+    await page.waitForFunction(() => window.__pasChart?.candles > 0 && window.__pasChart?.deliveryPane, null, { timeout: 30000 });
+    const daily = await page.evaluate(() => window.__pasChart.deliveryPoints);
+    const ser = (await api(`/api/delivery/series?symbol=${sym}&timeframe=1d`)).body;
+    check("preview opens with the delivery % pane", daily === ser.points.filter((p) => p.deliv_per !== null).length, `${daily} daily bars`);
+    await page.waitForTimeout(400);
+    await shot("delivery-02-chart-1d.png");
+    await page.click('[data-testid="preview-tf-1w"]');
+    await page.waitForFunction((d) => window.__pasChart?.timeframe === "1w" && window.__pasChart?.deliveryPane && window.__pasChart.deliveryPoints > 0 && window.__pasChart.deliveryPoints < d, daily, { timeout: 30000 });
+    const weekly = await page.evaluate(() => window.__pasChart.deliveryPoints);
+    check("weekly chart: weekly delivery % (sum / sum)", weekly > 0 && weekly < daily, `${weekly} weeks`);
+    await page.waitForTimeout(400);
+    await shot("delivery-03-chart-1w.png");
+    await page.click('[data-testid="layers-menu"]');
+    await page.uncheck('[data-testid="layer-delivery"]');
+    await page.waitForFunction(() => !window.__pasChart?.deliveryPane, null, { timeout: 15000 });
+    check("Layers menu switches the delivery pane off", true);
+    await page.check('[data-testid="layer-delivery"]');
+    await page.waitForFunction(() => window.__pasChart?.deliveryPane, null, { timeout: 15000 });
+    await page.uncheck('[data-testid="layer-delivery"]'); // leave the saved preference as it was
+    await page.keyboard.press("Escape");
+    const dsr = (await api("/api/data/status")).body.datasets.find((x) => x.key === "delivery");
+    check("Data status lists the delivery dataset", !!dsr && dsr.detail.includes(`${st.sessions} sessions`), dsr?.detail);
+  }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));
 } finally {

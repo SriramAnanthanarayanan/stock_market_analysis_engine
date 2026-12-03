@@ -43,6 +43,11 @@ export interface ExtraPane {
   colors?: (string | null)[];
   /** Optional circle markers on the line (e.g. RS confirmation bubbles). */
   markers?: { t: number; color: string }[];
+  /** Histogram bars instead of a line (e.g. the NSE delivery % pane). */
+  kind?: "line" | "histogram";
+  /** Fixed value range of the pane's price scale (e.g. 0-100 for a percentage). */
+  range?: [number, number];
+  precision?: number;
 }
 
 /** Extra line on the price pane supplied by a page (e.g. the Stage Analysis 30-week EMA). */
@@ -192,7 +197,7 @@ type SubPanes = {
   rsiLines: IPriceLine[];
   rsiOverlay?: OverlayPrimitive;
   atr?: ISeriesApi<"Line">;
-  extra: ISeriesApi<"Line">[];
+  extra: (ISeriesApi<"Line"> | ISeriesApi<"Histogram">)[];
   extraMarkers: ISeriesMarkersPluginApi<Time>[];
 };
 
@@ -514,13 +519,24 @@ export function PatternChart(props: PatternChartProps) {
       next.atr = chart.addSeries(LineSeries, { color: TECH_COLORS.atr, lineWidth: 1, priceLineVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, pane++);
       next.atr.setData(lineData(indicators.times, indicators.atr));
     }
+    chartDebug.deliveryPane = false;
+    chartDebug.deliveryPoints = 0;
     for (const xp of props.extraPanes ?? []) {
-      const s = chart.addSeries(LineSeries, { color: xp.color, lineWidth: 2, priceLineVisible: false, title: xp.title, priceFormat: { type: "price", precision: 3, minMove: 0.001 } }, pane++);
+      const precision = xp.precision ?? 3;
+      const fmt = { type: "price" as const, precision, minMove: 1 / 10 ** precision };
+      const scale = xp.range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: xp.range![0], maxValue: xp.range![1] } }) } : {};
+      const s =
+        xp.kind === "histogram"
+          ? chart.addSeries(HistogramSeries, { color: xp.color, priceLineVisible: false, lastValueVisible: true, title: xp.title, priceFormat: fmt, ...scale }, pane++)
+          : chart.addSeries(LineSeries, { color: xp.color, lineWidth: 2, priceLineVisible: false, title: xp.title, priceFormat: fmt, ...scale }, pane++);
       s.setData(xp.times.map((t, i) => (xp.values[i] === null ? { time: ts(t) } : { time: ts(t), value: xp.values[i] as number, ...(xp.colors?.[i] ? { color: xp.colors[i] as string } : {}) })));
       if (xp.zeroLine) s.createPriceLine({ price: 0, color: "rgba(139,155,165,0.7)", lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "" });
       if (xp.markers?.length) next.extraMarkers.push(createSeriesMarkers(s, xp.markers.map((m) => ({ time: ts(m.t), position: "inBar", shape: "circle", color: m.color, size: 0.6 }) as SeriesMarker<Time>)));
       next.extra.push(s);
-      chartDebug.rsLinePoints = xp.values.filter((v) => v !== null).length;
+      if (xp.id === "delivery") {
+        chartDebug.deliveryPane = true;
+        chartDebug.deliveryPoints = xp.values.filter((v) => v !== null).length;
+      } else chartDebug.rsLinePoints = xp.values.filter((v) => v !== null).length;
     }
     subRef.current = next;
     const panes = chart.panes();
@@ -534,7 +550,7 @@ export function PatternChart(props: PatternChartProps) {
     chartDebug.volumeBars = next.volume ? candles.filter((c) => c.v !== null).length : 0;
     chartDebug.rsiPane = !!next.rsi;
     chartDebug.atrPane = !!next.atr;
-    chartDebug.rsLinePane = next.extra.length > 0;
+    chartDebug.rsLinePane = (props.extraPanes ?? []).some((p) => p.id === "rs");
     chartDebug.rsiLevels = next.rsiLines.length;
     reapplyView();
     // eslint-disable-next-line react-hooks/exhaustive-deps

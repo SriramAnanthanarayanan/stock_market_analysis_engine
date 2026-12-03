@@ -164,6 +164,36 @@ def frames(cal: NSECalendar) -> dict[tuple[str, str], pd.DataFrame]:
     return out
 
 
+def delivery_texts(fr: dict[tuple[str, str], pd.DataFrame], sessions: int = 120) -> dict:
+    """SYNTHETIC NSE full equity bhavcopies (sec_bhavdata_full format) of the last sessions:
+    traded quantity = the candle volume, delivery % = a seeded random walk per stock, with a
+    delivery spike on the latest session for BREAK52 / SETUP10 and IPOBASE in the BE
+    (trade-for-trade) series."""
+    rng = np.random.default_rng(7)
+    daily = {sym: df for (sym, iv), df in fr.items() if iv == "1d"}
+    days = sorted({ts.date() for df in daily.values() for ts in df.index[-sessions:]})[-sessions:]
+    level = {sym: float(rng.uniform(30, 60)) for sym in daily}
+    head = "SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER"
+    by_day: dict = {d: [head] for d in days}
+    for sym, df in sorted(daily.items()):
+        bars = {ts.date(): r for ts, r in zip(df.index, df.itertuples())}
+        for i, d in enumerate(days):
+            r = bars.get(d)
+            if r is None or not np.isfinite(r.volume):
+                continue
+            level[sym] = float(np.clip(level[sym] + rng.normal(0, 4), 12, 88))
+            dp = level[sym]
+            if d == days[-1] and sym in ("BREAK52", "SETUP10"):
+                dp = 84.0 if sym == "BREAK52" else 71.0
+            series = "BE" if sym == "IPOBASE" else "EQ"
+            if series == "BE":
+                dp = 100.0
+            vol = int(r.volume)
+            dq = int(round(vol * dp / 100))
+            by_day[d].append(f"{sym}, {series}, {d:%d-%b-%Y}, {r.close:.2f}, {r.open:.2f}, {r.high:.2f}, {r.low:.2f}, {r.close:.2f}, {r.close:.2f}, {r.close:.2f}, {vol}, 1.00, 100, {dq}, {100.0 * dq / vol if vol else 0:.2f}")
+    return {d: "\n".join(lines) + "\n" for d, lines in by_day.items()}
+
+
 def universe_csv() -> tuple[str, str]:
     lines = ["Company Name,Industry,Symbol,Series,ISIN Code"] + [f"{c},{INDUSTRY.get(s, 'Synthetic')},{s},EQ,INE{i:09d}" for i, (s, c, _) in enumerate(UNIVERSE)]
     fno = ["UNDERLYING                          ,SYMBOL    ,NOV-26     ,DEC-26     ,JAN-27", "Derivatives on Individual Securities,Symbol    ,NOV-26     ,DEC-26     ,JAN-27"]
@@ -228,6 +258,9 @@ def main() -> None:
 
         keys = ("macro", "sector", "industry", "basic_industry")
         save_classification(s.engine, {sym: (dict(zip(keys, c)), None) for sym, c in DEMO_CLASSIFICATION.items()}, source="synthetic-demo")
+        # SYNTHETIC delivery % (NSE equity bhavcopy format) for the last 120 sessions
+        for d, text in delivery_texts(fr).items():
+            s.delivery.store_text(d, text, source="synthetic-demo")
         s.indices.refresh_catalogue(catalogue(cal), min_rows=5)
         s.indices.refresh_all()
         from app.scanner import ScanRequest

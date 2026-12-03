@@ -7,6 +7,7 @@ import { ipoMarkers, ipoShapes, ipoVolume, multiYearMarkers, multiYearShapes, vc
 import { loadLayout, loadPrefs, newId, saveLayout, savePrefs, type ChartPrefs } from "../lib/prefs";
 import { effectivePrefs, forcedLayers, hideAll, prefsToSave, showAll } from "../lib/chartLayers";
 import { drawingsApi } from "../api/advanced";
+import { deliveryApi, type DeliverySeries } from "../api/delivery";
 import { useDrawingStore } from "../lib/drawingStore";
 import { defaultFibSettings } from "./fib";
 import { isFib, type Anchor, type Drawing, type DrawingType } from "./drawings";
@@ -130,7 +131,47 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
       cancelled = true;
     };
   }, [src?.symbol, src?.asof, src?.timeframe, instrument, startT]);
-  const extraPanes = useMemo<ExtraPane[]>(() => {
+  // ---- NSE delivery % pane (1D / 1W stock charts; backend/app/delivery.py)
+  const [delivery, setDelivery] = useState<DeliverySeries | null>(null);
+  const deliveryTf = src?.timeframe === "1d" || src?.timeframe === "1w" ? src.timeframe : null;
+  const wantDelivery = !!prefs.showDelivery && instrument === "stock" && deliveryTf !== null;
+  useEffect(() => {
+    if (!src || !wantDelivery || !deliveryTf) {
+      setDelivery(null);
+      return;
+    }
+    let cancelled = false;
+    deliveryApi
+      .series(src.symbol, deliveryTf)
+      .then((r) => !cancelled && setDelivery(r))
+      .catch(() => !cancelled && setDelivery(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [src?.symbol, deliveryTf, wantDelivery, src?.asof]);
+  const candleTimes = useMemo(() => new Set((src?.candles ?? []).map((c) => c.t)), [src?.candles]);
+  const deliveryPane = useMemo<ExtraPane | null>(() => {
+    if (!delivery || !wantDelivery || delivery.timeframe !== deliveryTf) return null;
+    // only bars the chart has (a session NSE lists but the price source lacks would open a gap)
+    const pts = delivery.points.filter((p) => candleTimes.has(p.t));
+    if (!pts.length) return null;
+    return {
+      id: "delivery",
+      title: "Delivery %",
+      kind: "histogram",
+      color: "rgba(25,195,218,0.45)",
+      range: [0, 100],
+      precision: 1,
+      times: pts.map((p) => p.t),
+      values: pts.map((p) => p.deliv_per),
+      colors: pts.map((p) => {
+        if (p.t2t || p.complete === false) return "rgba(139,155,165,0.55)"; // trade-for-trade / running week
+        if (p.avg_prev !== undefined && p.avg_prev !== null && p.deliv_per !== null && p.deliv_per > p.avg_prev) return "#19C3DA";
+        return "rgba(25,195,218,0.4)";
+      }),
+    };
+  }, [delivery, wantDelivery, deliveryTf, candleTimes]);
+  const rsPanes = useMemo<ExtraPane[]>(() => {
     if (!rsLine || !prefs.showRsLine) return [];
     return [
       {
@@ -145,6 +186,7 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
       },
     ];
   }, [rsLine, prefs.showRsLine]);
+  const extraPanes = useMemo<ExtraPane[]>(() => [...rsPanes, ...(deliveryPane ? [deliveryPane] : [])], [rsPanes, deliveryPane]);
   const stageOverlay = useMemo<{ lines: OverlayLine[]; shapes: OverlayShape[] }>(() => {
     if (!stage?.overlay || !prefs.showStage || src?.timeframe !== "1w") return { lines: [], shapes: [] };
     const ov = stage.overlay;
@@ -301,6 +343,8 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
     multiYear,
     multiYearOverlay,
     extraPanes,
+    delivery,
+    deliveryAvailable: !!deliveryPane,
     stageOverlay,
     onReady,
     fitKey,

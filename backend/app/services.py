@@ -121,6 +121,11 @@ class Services:
 
         self.groups = GroupService(self)
         self.extra_dataset_status.append(self.groups.dataset_row)
+        # Delivery % of every NSE stock (full equity bhavcopy; app/delivery.py)
+        from .delivery import DeliveryService
+
+        self.delivery = DeliveryService(self)
+        self.extra_dataset_status.append(self.delivery.dataset_row)
         self.split_actions = None  # symbol -> split / bonus actions (corporate actions), for health checks
         self.scheduler = None  # set by startup when enabled
         self.bootstrap_state: dict[str, Any] = {"state": "pending"}
@@ -205,6 +210,9 @@ class Services:
             if self.settings.network_enabled and self.settings.startup_scans:
                 # NSE bhavcopy catch-up / first backfill (only missing sessions are downloaded)
                 self.fno.start_update(background=True, trigger="startup")
+                # delivery % of every stock: same equity files (waits for the F&O update, then
+                # reads its files from the cache; downloads only what is still missing)
+                self.delivery.start_update(background=True, trigger="startup")
             self.bootstrap_state["state"] = "done"
         except Exception as exc:
             log.exception("bootstrap failed")

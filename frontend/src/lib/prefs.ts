@@ -31,6 +31,7 @@ export interface ChartPrefs {
   showVcp: boolean; // VCP geometry from the latest daily scan (daily charts)
   showIpo?: boolean; // IPO base geometry from the latest daily scan (daily charts)
   showMultiYear?: boolean; // multi-year breakouts of the stock's history (any timeframe from 1D up)
+  showDelivery?: boolean; // NSE delivery % pane (1D / 1W stock charts)
   logScale: boolean; // logarithmic price axis (long histories)
   chartType?: "candle" | "line"; // candlesticks or a line of closes (same data, same drawings)
   indicatorsIncludePartial?: boolean; // 1W / multi-month: EMA/RSI/ATR also on the running (incomplete) period
@@ -73,6 +74,7 @@ export const DEFAULT_PREFS: ChartPrefs = {
   showVcp: false,
   showIpo: false,
   showMultiYear: false,
+  showDelivery: false,
   logScale: false,
   chartType: "candle",
   indicatorsIncludePartial: false,

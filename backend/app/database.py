@@ -999,6 +999,35 @@ stock_industry = Table(
 
 INDUSTRY_TABLES = [stock_industry]
 
+# Delivery % of every NSE stock (EQ / BE / BZ series of the full equity bhavcopy,
+# sec_bhavdata_full): traded and deliverable quantity per session (app/delivery.py).
+stock_delivery = Table(
+    "stock_delivery",
+    metadata,
+    Column("symbol", String, primary_key=True),
+    Column("trade_date", String, primary_key=True),  # ISO date of the NSE session
+    Column("series", String, nullable=False),  # EQ; BE / BZ = trade-for-trade (every trade is delivered)
+    Column("close", Float),
+    Column("volume", Integer),  # TTL_TRD_QNTY: traded quantity
+    Column("deliv_qty", Integer),  # DELIV_QTY: deliverable quantity (missing when NSE prints "-")
+    Column("deliv_per", Float),  # DELIV_PER as published by NSE
+    sqlite_with_rowid=False,
+)
+Index("ix_stock_delivery_date", stock_delivery.c.trade_date)
+
+delivery_sessions = Table(
+    "delivery_sessions",
+    metadata,
+    Column("trade_date", String, primary_key=True),
+    Column("status", String, nullable=False),  # ok / missing / error
+    Column("rows", Integer, nullable=False, default=0),
+    Column("source", String),
+    Column("fetched_at", String, nullable=False),
+    Column("error", Text),
+)
+
+DELIVERY_TABLES = [stock_delivery, delivery_sessions]
+
 
 def _migration_1(conn: Connection) -> None:
     metadata.create_all(conn, tables=V1_TABLES, checkfirst=True)
@@ -1137,6 +1166,11 @@ def _migration_15(conn: Connection) -> None:
     metadata.create_all(conn, tables=INDUSTRY_TABLES, checkfirst=True)
 
 
+def _migration_16(conn: Connection) -> None:
+    """Delivery % of every NSE stock from the full equity bhavcopy. New tables only."""
+    metadata.create_all(conn, tables=DELIVERY_TABLES, checkfirst=True)
+
+
 # Append-only. Never edit a released migration; add a new one instead.
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (1, "initial schema: universe, market data metadata, scans, detections, geometry, lifecycle", _migration_1),
@@ -1154,6 +1188,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (13, "data source settings (Yahoo / broker via OpenAlgo) and saved cache metadata of the inactive source", _migration_13),
     (14, "watchlist: user-defined categories, items (status, trade levels, review date), notes journal", _migration_14),
     (15, "NSE industry classification per stock (macro, sector, industry, basic industry) for the industry group ranking", _migration_15),
+    (16, "delivery % of every NSE stock (traded / deliverable quantity per session, full equity bhavcopy)", _migration_16),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

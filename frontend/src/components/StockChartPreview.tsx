@@ -240,8 +240,9 @@ function PreviewDrawer({
     const m = new Set<string>();
     if (!det) m.add("pattern");
     if (!req.context?.levels?.length && !req.context?.markers?.length) m.add("context");
+    if (term.prefs.showDelivery && !term.deliveryAvailable) m.add("delivery"); // no NSE delivery data for this chart (index, 1H, not stored yet)
     return m;
-  }, [det, req.context]);
+  }, [det, req.context, term.prefs.showDelivery, term.deliveryAvailable]);
   useChartKey("h", term.toggleClean); // H: hide every overlay / bring them back
   const volumeHighlights = useMemo(() => [...term.vcpOverlay.volume, ...term.ipoOverlay.volume], [term.vcpOverlay, term.ipoOverlay]);
   const focusT = vcp?.vcp?.geometry?.base.t_start ?? term.ipo?.geometry?.listing.t ?? req.context?.focusT ?? req.context?.markers?.[0]?.t ?? null;

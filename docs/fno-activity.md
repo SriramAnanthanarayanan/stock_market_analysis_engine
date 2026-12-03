@@ -87,6 +87,7 @@ ATM IV is the Brenner-Subrahmanyam approximation from settlement prices: spot, n
    - `fno_sessions`: status of the three files.
    - `fno_futures`: every futures row, in file order.
    - `fno_underlying`: equity rows for F&O underlyings, plus index rows.
+   - `stock_delivery`: the delivery % of **every** stock of the same equity file (`docs/delivery.md`; informational, never part of the selection, and a delivery problem never fails the F&O ingest).
    - `fno_option_summary`: PCR, walls and ATM IV per underlying.
    - Then one `fno_runs` / `fno_signals` run per session, keyed by `FnoConfig` hash.
 5. **Missing files:**
