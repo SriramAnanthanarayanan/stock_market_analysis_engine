@@ -7,6 +7,7 @@ import { DataSourceBadge, DataSourceBanner } from "./components/DataSourceBanner
 import { DataSource } from "./pages/DataSource";
 import { DataStatus } from "./pages/DataStatus";
 import { Watchlist } from "./pages/Watchlist";
+import { IndustryGroups } from "./pages/IndustryGroups";
 import { useDataSource } from "./lib/dataSource";
 import { BreakoutScanner } from "./pages/BreakoutScanner";
 import { CandlestickScanner } from "./pages/CandlestickScanner";
@@ -45,7 +46,8 @@ const NAV: { to: string; label: string; testid: string; end?: boolean; group?: s
   { to: "/ipo-base", label: "IPO Base Breakout", testid: "nav-ipo" },
   { to: "/breakouts", label: "Breakout Scanner", testid: "nav-breakouts" },
   { to: "/indicators", label: "Indicator Scanner", testid: "nav-indicators" },
-  { to: "/rrg", label: "RRG", testid: "nav-rrg", group: "Markets" },
+  { to: "/groups", label: "Industry Groups", testid: "nav-groups", group: "Markets" },
+  { to: "/rrg", label: "RRG", testid: "nav-rrg" },
   { to: "/fno", label: "F&O OI Buildup", testid: "nav-fno" },
   { to: "/indices", label: "Index Analysis", testid: "nav-indices" },
   { to: "/stage", label: "Stage Analysis", testid: "nav-stage" },
@@ -119,6 +121,7 @@ export default function App() {
             <Route path="/data/source" element={<DataSource />} />
             <Route path="/data" element={<DataStatus />} />
             <Route path="/watchlist" element={<Watchlist />} />
+            <Route path="/groups" element={<IndustryGroups />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </main>

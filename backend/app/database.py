@@ -981,6 +981,24 @@ Index("ix_watchlist_notes_item", watchlist_notes.c.item_id)
 
 WATCHLIST_TABLES = [watchlist_categories, watchlist_items, watchlist_notes]
 
+# NSE industry classification (migration 15): the 4-level NSE classification of each stock
+# (macro-economic sector > sector > industry > basic industry) from NSE's quote API, for the
+# industry group ranking. The NIFTY 500 list only carries the sector.
+stock_industry = Table(
+    "stock_industry",
+    metadata,
+    Column("symbol", String, primary_key=True),
+    Column("macro", String),
+    Column("sector", String),
+    Column("industry", String),
+    Column("basic_industry", String),
+    Column("source", String, nullable=False),
+    Column("fetched_at", String, nullable=False),
+    Column("error", Text),
+)
+
+INDUSTRY_TABLES = [stock_industry]
+
 
 def _migration_1(conn: Connection) -> None:
     metadata.create_all(conn, tables=V1_TABLES, checkfirst=True)
@@ -1114,6 +1132,11 @@ def _migration_14(conn: Connection) -> None:
     metadata.create_all(conn, tables=WATCHLIST_TABLES, checkfirst=True)
 
 
+def _migration_15(conn: Connection) -> None:
+    """NSE industry classification per stock (industry group ranking). New table only."""
+    metadata.create_all(conn, tables=INDUSTRY_TABLES, checkfirst=True)
+
+
 # Append-only. Never edit a released migration; add a new one instead.
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (1, "initial schema: universe, market data metadata, scans, detections, geometry, lifecycle", _migration_1),
@@ -1130,6 +1153,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (12, "ipo_listings.split_factor / splits_checked_at: split / bonus factor since the IPO listing", _migration_12),
     (13, "data source settings (Yahoo / broker via OpenAlgo) and saved cache metadata of the inactive source", _migration_13),
     (14, "watchlist: user-defined categories, items (status, trade levels, review date), notes journal", _migration_14),
+    (15, "NSE industry classification per stock (macro, sector, industry, basic industry) for the industry group ranking", _migration_15),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

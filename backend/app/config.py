@@ -1326,3 +1326,46 @@ DEFAULT_SIGNAL_CONFIG = SignalConfig()
 DEFAULT_VCP_CONFIG = VCPConfig()
 DEFAULT_CONFLUENCE_CONFIG = ConfluenceConfig()
 DEFAULT_IPO_CONFIG = IPOConfig()
+
+
+# ---------------------------------------------------------------- industry groups
+def _gr_weights() -> dict[str, float]:
+    # ASSUMPTION: IBD-style composite (RS rating 2*Q1 + Q2 + Q3 + Q4 on 3/6/9/12-month returns)
+    return {"3m": 0.4, "6m": 0.2, "9m": 0.2, "12m": 0.2}
+
+
+@dataclass(frozen=True)
+class GroupRankConfig:
+    """Industry group ranking (app/groups.py, docs/industry-groups.md). Display analytics
+    only: no detector, scan or confluence score reads it. Every value is an ASSUMPTION
+    (engineering default, not validated)."""
+
+    version: str = "1.0.0"
+    weights: dict[str, float] = field(default_factory=_gr_weights)
+    min_members: int = 3  # smaller groups are listed, not ranked
+    max_daily_move: float = 0.40  # a member's daily return beyond this is left out of the group index (bad print / unadjusted split)
+    near_high_pct: float = 0.25  # "near the 52-week high": within 25 % (O'Neil leaders trade near highs)
+    benchmark: str = "NIFTY 500"  # official NSE index the group returns are compared with
+    history_sessions: int = 520  # group index length: 12-month return + 26 weeks of rank history
+    classification_max_age_days: int = 120  # NSE industry classification is refetched after this
+    classification_spacing_s: float = 0.4  # pause between NSE quote requests
+    composite_required: tuple[str, ...] = ("3m", "6m")  # a composite needs these; missing longer periods (young listings) re-weight the rest
+
+
+GROUP_RANK_PARAM_META: dict[str, ParamMeta] = {
+    "weights": ParamMeta("ASSUMPTION (IBD-style RS rating, 2 x the latest quarter + the three earlier quarters): weights of the 3 / 6 / 9 / 12-month returns in the composite of stocks and group indices.", "weights", ("Industry groups",), ("1d",)),
+    "min_members": ParamMeta("ASSUMPTION: a group needs at least this many members with daily data to be ranked (smaller groups are listed, not ranked).", "stocks", ("Industry groups",), ("1d",)),
+    "max_daily_move": ParamMeta("Data hygiene: a member's daily return beyond this share (e.g. an unadjusted split or a bad print) is left out of the group index and counted.", "share", ("Industry groups",), ("1d",)),
+    "near_high_pct": ParamMeta("ASSUMPTION (O'Neil: leaders trade near their highs): breadth 'near the 52-week high' = close within this share of the 52-week high.", "share", ("Industry groups",), ("1d",)),
+    "benchmark": ParamMeta("Official NSE index the group returns are compared with (vs benchmark).", "index", ("Industry groups",), ("1d",)),
+    "history_sessions": ParamMeta("Sessions of group-index history: the 12-month return plus 26 weeks of earlier ranks.", "sessions", ("Industry groups",), ("1d",)),
+    "classification_max_age_days": ParamMeta("The NSE industry classification of a stock is fetched again after this many days.", "days", ("Industry groups",), ("1d",)),
+    "classification_spacing_s": ParamMeta("Pause between NSE quote requests while fetching the classification (polite rate).", "seconds", ("Industry groups",), ("1d",)),
+    "composite_required": ParamMeta("ASSUMPTION: periods a composite needs. A stock listed for less than 12 months is rated on the periods it has (weights re-normalised; marked as partial).", "periods", ("Industry groups",), ("1d",)),
+}
+
+KNOWN_GROUP_RANK_CONFIG_HASHES: dict[str, str] = {
+    "1.0.0": "6b8469b6ce3ec6f2",  # industry group ranking (engineering defaults, not validated)
+}
+
+DEFAULT_GROUP_RANK_CONFIG = GroupRankConfig()

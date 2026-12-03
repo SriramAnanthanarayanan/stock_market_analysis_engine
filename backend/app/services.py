@@ -111,11 +111,16 @@ class Services:
         from .datastatus import HealthChecker
 
         self.health = HealthChecker(self)
+        self.extra_dataset_status: list[Any] = []  # callables adding rows to the Data status page
         # Watchlist: categories, items, notes journal (app/watchlist.py)
         from .watchlist import WatchlistService
 
         self.watchlist = WatchlistService(self)
-        self.extra_dataset_status: list[Any] = []  # callables adding rows to the Data status page
+        # Industry group ranking + NSE industry classification (app/groups.py)
+        from .groups import GroupService
+
+        self.groups = GroupService(self)
+        self.extra_dataset_status.append(self.groups.dataset_row)
         self.split_actions = None  # symbol -> split / bonus actions (corporate actions), for health checks
         self.scheduler = None  # set by startup when enabled
         self.bootstrap_state: dict[str, Any] = {"state": "pending"}

@@ -54,6 +54,29 @@ UNIVERSE = [
 # industries mapped to sector indices of the fixture catalogue (sector-strength evidence)
 INDUSTRY = {"RWALK": "Information Technology", "VCPNEAR": "Metals & Mining", "VCP4T": "Information Technology", "SETUP10": "Metals & Mining"}
 IPO_SYMBOLS = ("IPONEW", "IPOBASE")
+# SYNTHETIC NSE industry classification (macro, sector, industry, basic industry) for the
+# industry group ranking; IPOBASE stays unclassified on purpose (the "Unclassified" group).
+_IT = ("Information Technology", "Information Technology", "IT - Software")
+_STEEL = ("Commodities", "Metals & Mining", "Ferrous Metals")
+_BANK = ("Financial Services", "Financial Services", "Banks")
+_CAPG = ("Industrials", "Capital Goods", "Industrial Products")
+DEMO_CLASSIFICATION = {
+    "RWALK": (*_IT, "Computers - Software & Consulting"),
+    "VCP4T": (*_IT, "Computers - Software & Consulting"),
+    "WALKA": (*_IT, "IT Enabled Services"),
+    "VCPNEAR": (*_STEEL, "Iron & Steel"),
+    "SETUP10": (*_STEEL, "Iron & Steel"),
+    "WALKB": (*_STEEL, "Iron & Steel"),
+    "FCHAN": (*_BANK, "Private Sector Bank"),
+    "ATRI": (*_BANK, "Private Sector Bank"),
+    "RECT": (*_BANK, "Private Sector Bank"),
+    "WALKC": (*_BANK, "Public Sector Bank"),
+    "BREAK52": (*_CAPG, "Industrial Products"),
+    "MULTI10": (*_CAPG, "Industrial Products"),
+    "MULTI2": (*_CAPG, "Industrial Products"),
+    "WALKD": (*_CAPG, "Heavy Electrical Equipment"),
+    "IPONEW": (*_CAPG, "Industrial Products"),
+}
 
 
 def _prepend_history(f: pd.DataFrame, cal: NSECalendar, bars: int, seed: int) -> pd.DataFrame:
@@ -201,6 +224,10 @@ def main() -> None:
                 return {}
 
         s.universe.refresh_ipo_splits(_NoSplits(), pause_s=0)
+        from app.groups import save_classification
+
+        keys = ("macro", "sector", "industry", "basic_industry")
+        save_classification(s.engine, {sym: (dict(zip(keys, c)), None) for sym, c in DEMO_CLASSIFICATION.items()}, source="synthetic-demo")
         s.indices.refresh_catalogue(catalogue(cal), min_rows=5)
         s.indices.refresh_all()
         from app.scanner import ScanRequest

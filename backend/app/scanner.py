@@ -192,6 +192,12 @@ class ScanManager:
             finally:
                 with self._lock:
                     self._post.discard(scan_id)
+            # Industry group ranking on the new daily candles (background; display only).
+            if req.timeframe == "1d" and req.asof is None and getattr(self.s, "groups", None) is not None:
+                try:
+                    self.s.groups.start()
+                except Exception:  # pragma: no cover - never fails a scan
+                    log.exception("industry group ranking could not start")
 
     def _execute(self, scan_id: str, req: ScanRequest) -> None:
         s = self.s

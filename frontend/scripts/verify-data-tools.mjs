@@ -327,6 +327,90 @@ try {
     await wipe();
     await ctx.close();
   }
+
+  // ------------------------------------------------------------ industry groups
+  if (want("groups")) {
+    const rowsOf = async (tid) => (await page.$$(`[data-testid="${tid}-row"]`)).length;
+    const waitReady = async (level) => {
+      for (let i = 0; i < 120; i++) {
+        const b = (await api(`/api/groups?level=${level}`)).body;
+        if (b?.ready && b.job?.state !== "running") return b;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      throw new Error(`group ranking (${level}) not ready`);
+    };
+    const sector = await waitReady("sector");
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    await page.click('[data-testid="nav-groups"]');
+    await page.waitForSelector('[data-testid="groups-table-row"]', { timeout: 30000 });
+    const firstName = await page.innerText('[data-testid="groups-table-row"]:first-child td:nth-child(4)');
+    const top = sector.groups.find((g) => g.rank === 1);
+    check("sector ranking: ranked groups listed, rank 1 first", (await rowsOf("groups-table")) === sector.ranked && firstName.trim() === top.name, `${sector.ranked} ranked, #1 ${top.name}`);
+    const meta = await page.innerText('[data-testid="groups-meta"]');
+    check("as-of date and benchmark shown", meta.includes("As of") && (!sector.benchmark || meta.includes(sector.benchmark)), meta.split("\n")[0]);
+    const cls = await page.innerText('[data-testid="groups-classification"]');
+    check("NSE classification coverage shown", cls.includes(`${sector.classification.classified} of ${sector.classification.universe}`), cls.split("\n")[0]);
+    await shot("groups-01-sector.png");
+    // industry level (needs the classification)
+    const industry = await waitReady("industry");
+    await page.click('[data-testid="groups-level-industry"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="groups-table-row"]').length === n && location.search.includes("level=industry"), industry.ranked, { timeout: 15000 });
+    const names = await page.$$eval('[data-testid="groups-table-row"] td:nth-child(4)', (tds) => tds.map((t) => t.textContent.trim()));
+    check("industry level ranks the NSE industries", JSON.stringify(names) === JSON.stringify(industry.groups.filter((g) => g.ranked).map((g) => g.name)), names.join(", "));
+    // basic industry + unranked groups
+    const basic = await waitReady("basic_industry");
+    await page.click('[data-testid="groups-level-basic_industry"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="groups-table-row"]').length === n, basic.ranked, { timeout: 15000 });
+    await page.check('[data-testid="groups-show-all"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="groups-table-row"]').length === n, basic.groups.length, { timeout: 15000 });
+    check("show unranked lists small / unclassified groups too", (await rowsOf("groups-table")) === basic.groups.length, `${basic.ranked} ranked of ${basic.groups.length}`);
+    await shot("groups-02-basic-all.png");
+    await page.uncheck('[data-testid="groups-show-all"]');
+    // drill-down into the top sector
+    await page.click('[data-testid="groups-level-sector"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="groups-table-row"]').length === n, sector.ranked, { timeout: 15000 });
+    await page.click('[data-testid="groups-table-row"]:first-child');
+    await page.waitForSelector('[data-testid="groups-members-row"]', { timeout: 15000 });
+    const mem = (await api(`/api/groups/members?level=sector&group=${encodeURIComponent(top.name)}`)).body;
+    check("group drill-down lists its members", (await rowsOf("groups-members")) === mem.items.length && (await page.innerText('[data-testid="groups-members-summary"]')).includes("Rank"), `${mem.items.length} members`);
+    const firstMember = await page.getAttribute('[data-testid="groups-members-row"]:first-child [data-testid="symbol-link"]', "data-symbol");
+    const strongest = [...mem.items].filter((x) => x.rs_rating !== null).sort((a, b) => b.rs_rating - a.rs_rating)[0];
+    check("members sorted by RS rating", firstMember === strongest.symbol, `${firstMember} RS ${strongest.rs_rating}`);
+    const partial = mem.items.filter((x) => x.composite_partial && x.rs_rating !== null);
+    if (partial.length) {
+      const txt = await page.innerText('[data-testid="groups-members"]');
+      check("a rating from under 12 months of history is marked *", txt.includes(`${partial[0].rs_rating}*`), partial.map((x) => x.symbol).join(", "));
+    }
+    await shot("groups-03-members.png");
+    await page.click('[data-testid="groups-members-row"]:first-child [data-testid="symbol-link"]');
+    await page.waitForSelector('[data-testid="chart-preview"]', { timeout: 30000 });
+    await page.waitForFunction(() => window.__pasChart?.candles > 0, null, { timeout: 30000 });
+    check("member opens the chart preview", (await page.getAttribute('[data-testid="chart-preview"]', "data-symbol")) === firstMember);
+    await page.keyboard.press("Space");
+    await page.waitForFunction((s) => document.querySelector('[data-testid="chart-preview"]')?.getAttribute("data-symbol") !== s, firstMember, { timeout: 15000 });
+    const second = await page.getAttribute('[data-testid="groups-members-row"]:nth-child(2) [data-testid="symbol-link"]', "data-symbol");
+    check("Space steps to the next member", (await page.getAttribute('[data-testid="chart-preview"]', "data-symbol")) === second, second);
+    await shot("groups-04-member-chart.png");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="chart-preview"]', { state: "detached", timeout: 15000 });
+    await page.click('[data-testid="groups-leader"]');
+    await page.waitForSelector('[data-testid="chart-preview"]', { timeout: 30000 });
+    check("leader chip opens its chart", (await page.getAttribute('[data-testid="chart-preview"]', "data-symbol")) === sector.groups[0].leaders[0].symbol, sector.groups[0].leaders[0].symbol);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="chart-preview"]', { state: "detached", timeout: 15000 });
+    // recompute
+    const before = (await api("/api/groups?level=sector")).body.computed_at;
+    await page.click('[data-testid="groups-refresh"]');
+    for (let i = 0; i < 120; i++) {
+      const b = (await api("/api/groups?level=sector")).body;
+      if (b.ready && b.job.state !== "running" && b.computed_at !== before) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await page.waitForFunction(() => document.querySelector('[data-testid="groups-refresh"]')?.textContent === "Recompute", null, { timeout: 30000 });
+    check("Recompute runs again", (await api("/api/groups?level=sector")).body.computed_at !== before && (await rowsOf("groups-table")) === sector.ranked);
+    const ds = (await api("/api/data/status")).body.datasets.find((x) => x.key === "industry");
+    check("Data status lists the industry classification", !!ds && ds.detail.includes(`${sector.classification.classified} of`), ds?.detail);
+  }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));
 } finally {
