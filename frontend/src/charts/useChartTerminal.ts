@@ -8,6 +8,8 @@ import { loadLayout, loadPrefs, newId, saveLayout, savePrefs, type ChartPrefs } 
 import { effectivePrefs, forcedLayers, hideAll, prefsToSave, showAll } from "../lib/chartLayers";
 import { drawingsApi } from "../api/advanced";
 import { deliveryApi, type DeliverySeries } from "../api/delivery";
+import { corpActionsApi, type CorpActionsPayload } from "../api/corpactions";
+import { corpActionMarkers, corpClasses } from "./corpMarkers";
 import { useDrawingStore } from "../lib/drawingStore";
 import { defaultFibSettings } from "./fib";
 import { isFib, type Anchor, type Drawing, type DrawingType } from "./drawings";
@@ -264,6 +266,32 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
     return { shapes: multiYearShapes(multiYear), markers: multiYearMarkers(multiYear) };
   }, [multiYear, prefs.showMultiYear]);
 
+  // ---- corporate actions of the stock (NSE list; backend/app/corpactions.py): markers on the
+  // ex-date bar. Fetched for every stock chart (the preview also lists the next announced action).
+  const [corp, setCorp] = useState<CorpActionsPayload | null>(null);
+  useEffect(() => {
+    if (!src || instrument !== "stock") {
+      setCorp(null);
+      return;
+    }
+    let cancelled = false;
+    corpActionsApi
+      .symbol(src.symbol)
+      .then((r) => !cancelled && setCorp(r))
+      .catch(() => !cancelled && setCorp(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [src?.symbol, instrument]);
+  const barTimes = useMemo(() => (src?.candles ?? []).map((c) => c.t), [src?.candles]);
+  const corpOverlay = useMemo(() => {
+    const showOthers = prefs.showCorpActions !== false;
+    const showDivs = !!prefs.showDividends;
+    if (!corp || !src || corp.symbol !== src.symbol.toUpperCase() || (!showOthers && !showDivs)) return { markers: [] as ChartMarker[] };
+    return { markers: corpActionMarkers(corp.actions, { timeframe: src.timeframe, times: barTimes, others: showOthers, dividends: showDivs }) };
+  }, [corp, src?.symbol, src?.timeframe, barTimes, prefs.showCorpActions, prefs.showDividends]);
+  const corpHas = useMemo(() => corpClasses(corp), [corp]);
+
   const handle = useRef<ChartHandle | null>(null);
   const onReady = useCallback((h: ChartHandle | null) => {
     handle.current = h;
@@ -342,6 +370,9 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
     ipoOverlay,
     multiYear,
     multiYearOverlay,
+    corp,
+    corpOverlay,
+    corpHas,
     extraPanes,
     delivery,
     deliveryAvailable: !!deliveryPane,

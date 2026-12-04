@@ -27,6 +27,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     event,
     func,
@@ -1028,6 +1029,40 @@ delivery_sessions = Table(
 
 DELIVERY_TABLES = [stock_delivery, delivery_sessions]
 
+# Corporate actions (dividends, bonus issues, splits, consolidations, rights, demergers,
+# buybacks): NSE corporate-actions list, Yahoo split / dividend history as fallback
+# (app/corpactions.py). One row per parsed action; ``subject`` keeps NSE's text.
+corporate_actions = Table(
+    "corporate_actions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("symbol", String, nullable=False),
+    Column("ex_date", String, nullable=False),  # ISO
+    Column("kind", String, nullable=False),  # dividend / bonus / split / consolidation / rights / demerger / buyback
+    Column("label", String, nullable=False),
+    Column("subject", Text),
+    Column("amount", Float),  # dividend per share (Rs)
+    Column("factor", Float),  # shares after / before (bonus 1:1 = 2, split 10 -> 2 = 5, consolidation < 1)
+    Column("ratio", String),
+    Column("record_date", String),
+    Column("source", String, nullable=False),  # nse / yahoo
+    Column("fetched_at", String, nullable=False),
+    UniqueConstraint("symbol", "ex_date", "kind", "source", "label", name="uq_corporate_actions"),
+)
+Index("ix_corporate_actions_symbol", corporate_actions.c.symbol, corporate_actions.c.ex_date)
+
+corporate_action_fetches = Table(
+    "corporate_action_fetches",
+    metadata,
+    Column("key", String, primary_key=True),  # nse:<year> / yahoo:<symbol>
+    Column("status", String, nullable=False),  # ok / empty / error
+    Column("rows", Integer, nullable=False, default=0),
+    Column("fetched_at", String, nullable=False),
+    Column("error", Text),
+)
+
+CORP_ACTION_TABLES = [corporate_actions, corporate_action_fetches]
+
 
 def _migration_1(conn: Connection) -> None:
     metadata.create_all(conn, tables=V1_TABLES, checkfirst=True)
@@ -1171,6 +1206,11 @@ def _migration_16(conn: Connection) -> None:
     metadata.create_all(conn, tables=DELIVERY_TABLES, checkfirst=True)
 
 
+def _migration_17(conn: Connection) -> None:
+    """Corporate actions (chart markers, split check of the data health page). New tables only."""
+    metadata.create_all(conn, tables=CORP_ACTION_TABLES, checkfirst=True)
+
+
 # Append-only. Never edit a released migration; add a new one instead.
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (1, "initial schema: universe, market data metadata, scans, detections, geometry, lifecycle", _migration_1),
@@ -1189,6 +1229,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [
     (14, "watchlist: user-defined categories, items (status, trade levels, review date), notes journal", _migration_14),
     (15, "NSE industry classification per stock (macro, sector, industry, basic industry) for the industry group ranking", _migration_15),
     (16, "delivery % of every NSE stock (traded / deliverable quantity per session, full equity bhavcopy)", _migration_16),
+    (17, "corporate actions (dividends, bonus, splits, rights, demergers) for chart markers", _migration_17),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

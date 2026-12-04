@@ -198,6 +198,15 @@ export function ChartTerminalBar(p: Props) {
         <button className={chip(!!prefs.showMultiYear)} onClick={() => set({ showMultiYear: !prefs.showMultiYear })} title="Multi-year breakouts of the stock's history: the resistance line from the base start and the breakout candle (daily detector; shown on 1D and longer timeframes)" data-testid="toggle-multiyear">
           Multi-year
         </button>
+        <button className={chip(prefs.showCorpActions !== false)} onClick={() => set({ showCorpActions: prefs.showCorpActions === false })} title="NSE corporate actions on their ex-date: splits, bonuses, consolidations (yellow), rights, demergers, buybacks (purple). They explain sudden gaps (stock charts)" data-testid="toggle-corp">
+          Corp. actions
+        </button>
+        <button className={chip(!!prefs.showDividends)} onClick={() => set({ showDividends: !prefs.showDividends })} title="Dividend ex-dates (green, below the bar): the price usually opens lower by about the dividend (stock charts)" data-testid="toggle-dividends">
+          Dividends
+        </button>
+        <button className={chip(!!prefs.showDelivery)} onClick={() => set({ showDelivery: !prefs.showDelivery })} title="NSE delivery % pane: deliverable / traded quantity per session (1D) or week (1W) (stock charts)" data-testid="toggle-delivery">
+          Delivery %
+        </button>
         <span className="mx-1 h-5 w-px bg-line" />
         <button className={chip(prefs.showLabels !== false)} onClick={() => set({ showLabels: prefs.showLabels === false })} title="Text on the chart (10D high, T1 32%, Pivot, ...). Off: lines and arrows stay, the text goes. Your drawings keep their text." data-testid="toggle-labels">
           Labels

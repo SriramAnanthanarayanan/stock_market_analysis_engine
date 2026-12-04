@@ -473,6 +473,65 @@ try {
     const dsr = (await api("/api/data/status")).body.datasets.find((x) => x.key === "delivery");
     check("Data status lists the delivery dataset", !!dsr && dsr.detail.includes(`${st.sessions} sessions`), dsr?.detail);
   }
+
+  // ------------------------------------------------------------ corporate actions
+  if (want("corp")) {
+    const sym = process.env.CORP_SYMBOL || "RWALK";
+    const ca = (await api(`/api/corporate-actions?symbol=${sym}`)).body;
+    const others = ca.actions.filter((a) => a.kind !== "dividend");
+    const divs = ca.actions.filter((a) => a.kind === "dividend");
+    check("API: past actions and announced ones", others.length >= 1 && divs.length >= 1 && ca.upcoming.length >= 1, `${others.length} share-count / other, ${divs.length} dividends, ${ca.upcoming.length} announced`);
+    const tm = () => page.evaluate(() => window.__pasChart.techMarkers);
+    await page.goto(`${base}/explorer/${sym}?tf=1d`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.__pasChart?.candles > 0 && window.__pasChart?.timeframe === "1d", null, { timeout: 30000 });
+    await page.waitForFunction((n) => (window.__pasChart.techMarkers.corp_action ?? 0) === n, others.length, { timeout: 15000 }).catch(() => null);
+    const d1 = await tm();
+    check("1D: split / bonus / rights markers on the ex-date session (dividends off by default)", d1.corp_action === others.length && !d1.dividend, JSON.stringify(d1));
+    await page.click('[data-testid="toggle-dividends"]');
+    await page.waitForFunction((n) => (window.__pasChart.techMarkers.dividend ?? 0) === n, divs.length, { timeout: 15000 }).catch(() => null);
+    const d2 = await tm();
+    check("Dividends switch: dividend markers below the bar", d2.dividend === divs.length && d2.corp_action === others.length, JSON.stringify(d2));
+    await page.click('[data-testid="fit-content"]');
+    await page.waitForTimeout(500);
+    await shot("corp-01-explorer-1d.png");
+    await page.click('[data-testid="explorer-tf-1w"]');
+    await page.waitForFunction(() => window.__pasChart?.timeframe === "1w" && window.__pasChart?.candles > 0, null, { timeout: 30000 });
+    await page.waitForFunction((n) => (window.__pasChart.techMarkers.corp_action ?? 0) + (window.__pasChart.techMarkers.dividend ?? 0) === n, ca.actions.length, { timeout: 15000 }).catch(() => null);
+    const w = await tm();
+    check("1W: each action on the week containing its ex-date", (w.corp_action ?? 0) + (w.dividend ?? 0) === ca.actions.length, JSON.stringify(w));
+    await page.click('[data-testid="fit-content"]');
+    await page.waitForTimeout(500);
+    await shot("corp-02-explorer-1w.png");
+    await page.click('[data-testid="toggle-corp"]');
+    await page.waitForFunction(() => !window.__pasChart.techMarkers.corp_action, null, { timeout: 15000 }).catch(() => null);
+    check("Corp. actions switch hides the split / bonus markers", !(await tm()).corp_action);
+    await page.click('[data-testid="toggle-corp"]');
+    await page.click('[data-testid="toggle-dividends"]'); // leave the saved preferences as they were
+    await page.waitForFunction(() => (window.__pasChart.techMarkers.corp_action ?? 0) > 0 && !window.__pasChart.techMarkers.dividend, null, { timeout: 15000 }).catch(() => null);
+    // preview drawer (from the delivery table): summary line and Layers menu entries
+    await page.goto(`${base}/delivery`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(`[data-testid="delivery-table-row"] [data-symbol="${sym}"]`, { timeout: 30000 });
+    await page.click(`[data-testid="delivery-table-row"] [data-symbol="${sym}"]`);
+    await page.waitForSelector('[data-testid="preview-corp"]', { timeout: 30000 });
+    const line = await page.innerText('[data-testid="preview-corp"]');
+    const last = others[others.length - 1];
+    check("preview lists the latest action and the next announced one", line.includes(last.label) && line.includes(`next: ${ca.upcoming[0].label}`), line.replace(/\s+/g, " "));
+    await page.click('[data-testid="layers-menu"]');
+    const corpOn = await page.isChecked('[data-testid="layer-corp"]');
+    const divOn = await page.isChecked('[data-testid="layer-dividends"]');
+    check("Layers menu: Corporate actions on, Dividends off by default", corpOn && !divOn);
+    await page.check('[data-testid="layer-dividends"]');
+    await page.waitForFunction((n) => (window.__pasChart.techMarkers.dividend ?? 0) > 0, null, { timeout: 15000 }).catch(() => null);
+    await page.waitForTimeout(300);
+    await shot("corp-03-preview.png");
+    check("Layers menu switches dividends on in the preview", ((await tm()).dividend ?? 0) > 0);
+    await page.uncheck('[data-testid="layer-dividends"]');
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const dsr = (await api("/api/data/status")).body.datasets.find((x) => x.key === "corp_actions");
+    const st = (await api("/api/corporate-actions/status")).body;
+    check("Data status lists the corporate-actions dataset", !!dsr && dsr.detail.includes(`${st.nse_actions} NSE actions`), dsr?.detail);
+  }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));
 } finally {

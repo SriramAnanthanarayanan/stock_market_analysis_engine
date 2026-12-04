@@ -67,6 +67,8 @@ export interface ChartMarker {
   shape: "arrowUp" | "arrowDown" | "circle" | "square";
   color: string;
   text?: string;
+  /** debug counter key (window.__pasChart.techMarkers); default "extra_marker" */
+  role?: string;
 }
 
 /** Volume bars to emphasise (e.g. a VCP's final-contraction dry-up, a breakout candle's volume). */
@@ -724,7 +726,8 @@ export function PatternChart(props: PatternChartProps) {
       const mt = snap(m.t);
       if (mt === null) continue;
       markers.push({ time: ts(mt), position: m.position === "above" ? "aboveBar" : m.position === "below" ? "belowBar" : "inBar", shape: m.shape, color: m.color, text: m.text, size: 1 } as SeriesMarker<Time>);
-      techRoles.extra_marker = (techRoles.extra_marker ?? 0) + 1;
+      const role = m.role ?? "extra_marker";
+      techRoles[role] = (techRoles[role] ?? 0) + 1;
     }
     markers.sort((a, b) => (a.time as number) - (b.time as number));
     const labels = prefs.showLabels !== false; // "Text labels" off: arrows / lines stay, their text goes

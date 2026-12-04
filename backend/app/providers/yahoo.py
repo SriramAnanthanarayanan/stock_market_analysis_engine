@@ -123,6 +123,26 @@ class YahooProvider(MarketDataProvider):
                 out[pd.Timestamp(ts).date()] = r
         return out
 
+    def dividends(self, symbol: str) -> dict[date, float] | None:
+        """Yahoo's dividend history (per share; Yahoo adjusts the amounts for later splits)."""
+        try:
+            with _YF_LOCK:
+                yf = self._lib()
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    ser = yf.Ticker(to_ticker(symbol)).dividends
+        except Exception as exc:  # network / rate limit / parsing
+            log.warning("dividend history of %s unavailable: %s", symbol, exc)
+            return None
+        if ser is None:
+            return None
+        out: dict[date, float] = {}
+        for ts, amount in ser.items():
+            a = float(amount)
+            if a > 0 and np.isfinite(a):
+                out[pd.Timestamp(ts).date()] = a
+        return out
+
     def _backoff(self, attempt: int) -> None:
         self._sleep(self.backoff_base_s * (2**attempt) + random.uniform(0, self.backoff_base_s))
 

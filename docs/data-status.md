@@ -26,7 +26,8 @@ One card per interval of the **active data source** (Yahoo or the broker, see
 the NSE holiday calendar (the bundled `nse_holidays.json` counts until the first online
 refresh; flagged when the current year is not covered) and the NSE bhavcopy store (F&O
 sessions), the NSE industry classification (industry groups, `docs/industry-groups.md`) and the
-NSE delivery % store (`docs/delivery.md`). Later data sets (corporate actions) add their own row.
+NSE delivery % store (`docs/delivery.md`) and the NSE corporate-action list
+(`docs/corporate-actions.md`).
 
 Cheap: the overview reads metadata (`market_data`) and checks that candle files exist; it never
 opens a candle file. While a scan or download runs it refreshes every 3 s, otherwise every 30 s.

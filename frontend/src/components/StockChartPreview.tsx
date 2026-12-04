@@ -5,6 +5,7 @@ import type { ChartResponse, IndexChart } from "../api/types";
 import type { OverlayShape } from "../charts/OverlayPrimitive";
 import { PatternChart, type ChartMarker } from "../charts/PatternChart";
 import { useChartTerminal } from "../charts/useChartTerminal";
+import { corpSummary } from "../charts/corpMarkers";
 import { fmtBarTime, fmtNum, fmtPct } from "../lib/format";
 import { ChartOpenerProvider, explorerUrl, type ChartRequest } from "../lib/openChart";
 import { isTyping, locateChart, markChartRow, stepChart, useChartKey } from "../lib/chartNav";
@@ -234,15 +235,18 @@ function PreviewDrawer({
   const vcp = term.vcp;
   const showContext = term.prefs.showContext !== false;
   const shapes = useMemo(() => [...(showContext ? contextShapes(req, firstT, lastT) : []), ...term.stageOverlay.shapes, ...term.vcpOverlay.shapes, ...term.ipoOverlay.shapes, ...term.multiYearOverlay.shapes], [req, showContext, firstT, lastT, term.stageOverlay, term.vcpOverlay, term.ipoOverlay, term.multiYearOverlay]);
-  const markers = useMemo(() => [...(showContext ? contextMarkers(req) : []), ...term.vcpOverlay.markers, ...term.ipoOverlay.markers, ...term.multiYearOverlay.markers], [req, showContext, term.vcpOverlay, term.ipoOverlay, term.multiYearOverlay]);
+  const markers = useMemo(() => [...(showContext ? contextMarkers(req) : []), ...term.vcpOverlay.markers, ...term.ipoOverlay.markers, ...term.multiYearOverlay.markers, ...term.corpOverlay.markers], [req, showContext, term.vcpOverlay, term.ipoOverlay, term.multiYearOverlay, term.corpOverlay]);
   // Layers with nothing to draw on this chart (greyed in the Layers menu).
   const missing = useMemo(() => {
     const m = new Set<string>();
     if (!det) m.add("pattern");
     if (!req.context?.levels?.length && !req.context?.markers?.length) m.add("context");
     if (term.prefs.showDelivery && !term.deliveryAvailable) m.add("delivery"); // no NSE delivery data for this chart (index, 1H, not stored yet)
+    if (!term.corpHas.others) m.add("corp"); // no split / bonus / rights / demerger / buyback known (or an index)
+    if (!term.corpHas.dividends) m.add("dividends");
     return m;
-  }, [det, req.context, term.prefs.showDelivery, term.deliveryAvailable]);
+  }, [det, req.context, term.prefs.showDelivery, term.deliveryAvailable, term.corpHas]);
+  const corpLine = useMemo(() => corpSummary(term.corp), [term.corp]);
   useChartKey("h", term.toggleClean); // H: hide every overlay / bring them back
   const volumeHighlights = useMemo(() => [...term.vcpOverlay.volume, ...term.ipoOverlay.volume], [term.vcpOverlay, term.ipoOverlay]);
   const focusT = vcp?.vcp?.geometry?.base.t_start ?? term.ipo?.geometry?.listing.t ?? req.context?.focusT ?? req.context?.markers?.[0]?.t ?? null;
@@ -437,6 +441,11 @@ function PreviewDrawer({
             )}
             {vcp?.vcp && <KV k="VCP" v={`${vcp.vcp.status_label} · ${vcp.vcp.depths_pct.map((d, i) => `T${i + 1} ${d.toFixed(0)}%`).join(" > ")} · pivot ${fmtNum(vcp.vcp.pivot)}`} />}
             {term.ipo && <KV k="IPO base" v={`${term.ipo.status_label}${term.ipo.pivot ? ` · pivot ${fmtNum(term.ipo.pivot)}` : ""} · listed ${term.ipo.listing.date}`} />}
+            {corpLine && (
+              <div data-testid="preview-corp">
+                <KV k="Corporate actions" v={corpLine} />
+              </div>
+            )}
             {partial && <KV k="Running period (incomplete)" v={`${partial.sessions} sessions to ${fmtBarTime(partial.last_session, "1d")}`} />}
           </section>
           <section className="panel p-3 text-[11px]">

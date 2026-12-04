@@ -220,6 +220,8 @@ class ScanScheduler:
         # recent mainboard IPOs (NSE past issues) - new listings join the next scans
         self.s.universe.refresh_recent_ipos()
         self.s.refresh_ipo_splits()
+        if getattr(self.s, "corp_actions", None) is not None:  # new announcements (ex-dates ahead)
+            self.last_decisions["corp_actions"] = f"{now_ist():%Y-%m-%d %H:%M} {self.s.corp_actions.scheduled_refresh()}"
         if self.s.universe.refresh_holidays().get("status") == "ok":
             self.s.reload_calendar()
         # Official NSE 52-week high/low report of the last completed session (optional

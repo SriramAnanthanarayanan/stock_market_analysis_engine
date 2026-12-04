@@ -32,6 +32,8 @@ export interface ChartPrefs {
   showIpo?: boolean; // IPO base geometry from the latest daily scan (daily charts)
   showMultiYear?: boolean; // multi-year breakouts of the stock's history (any timeframe from 1D up)
   showDelivery?: boolean; // NSE delivery % pane (1D / 1W stock charts)
+  showCorpActions?: boolean; // splits / bonuses / rights / demergers / buybacks on their ex-date (stock charts)
+  showDividends?: boolean; // dividend ex-dates (stock charts)
   logScale: boolean; // logarithmic price axis (long histories)
   chartType?: "candle" | "line"; // candlesticks or a line of closes (same data, same drawings)
   indicatorsIncludePartial?: boolean; // 1W / multi-month: EMA/RSI/ATR also on the running (incomplete) period
@@ -75,6 +77,8 @@ export const DEFAULT_PREFS: ChartPrefs = {
   showIpo: false,
   showMultiYear: false,
   showDelivery: false,
+  showCorpActions: true, // a few markers per chart that explain gaps; dividends are opt-in
+  showDividends: false,
   logScale: false,
   chartType: "candle",
   indicatorsIncludePartial: false,

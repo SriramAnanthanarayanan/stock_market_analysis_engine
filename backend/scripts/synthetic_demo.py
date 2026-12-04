@@ -194,6 +194,43 @@ def delivery_texts(fr: dict[tuple[str, str], pd.DataFrame], sessions: int = 120)
     return {d: "\n".join(lines) + "\n" for d, lines in by_day.items()}
 
 
+# SYNTHETIC corporate actions (NSE corporates-corporateActions format): (symbol, sessions back
+# from the latest candle (negative: calendar days after today = announced), NSE subject text)
+DEMO_CORP_ACTIONS = [
+    ("RWALK", 420, "Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 5/- Per Share"),
+    ("RWALK", 260, "Dividend - Rs 2.50 Per Share"),
+    ("RWALK", 40, "Interim Dividend - Rs 3 Per Share"),
+    ("RWALK", -12, "Bonus 1:1"),
+    ("FCHAN", 300, "Bonus 1:1"),
+    ("FCHAN", 120, "Dividend - Rs 4 Per Share"),
+    ("FCHAN", 60, "Rights 1:5 @ Premium Rs 50/-"),
+    ("BREAK52", 90, "Buy Back"),
+    ("BREAK52", 30, "Annual General Meeting/Dividend - Rs 1 Per Share"),
+]
+
+
+def corp_action_rows(fr: dict[tuple[str, str], pd.DataFrame]) -> dict[int, list[dict]]:
+    """SYNTHETIC NSE corporate-action rows by ex-date year; past ex-dates are sessions of the
+    synthetic daily histories, announced ones fall on a weekday after today."""
+    from datetime import timedelta
+
+    from app.timeutil import now_ist
+
+    out: dict[int, list[dict]] = {}
+    for sym, back, subject in DEMO_CORP_ACTIONS:
+        idx = fr[(sym, "1d")].index
+        if back > 0:
+            if len(idx) <= back:
+                continue
+            d = idx[-back].date()
+        else:
+            d = now_ist().date() + timedelta(days=-back)
+            while d.weekday() >= 5:
+                d += timedelta(days=1)
+        out.setdefault(d.year, []).append({"symbol": sym, "series": "EQ", "subject": subject, "exDate": d.strftime("%d-%b-%Y"), "recDate": d.strftime("%d-%b-%Y")})
+    return out
+
+
 def universe_csv() -> tuple[str, str]:
     lines = ["Company Name,Industry,Symbol,Series,ISIN Code"] + [f"{c},{INDUSTRY.get(s, 'Synthetic')},{s},EQ,INE{i:09d}" for i, (s, c, _) in enumerate(UNIVERSE)]
     fno = ["UNDERLYING                          ,SYMBOL    ,NOV-26     ,DEC-26     ,JAN-27", "Derivatives on Individual Securities,Symbol    ,NOV-26     ,DEC-26     ,JAN-27"]
@@ -261,6 +298,11 @@ def main() -> None:
         # SYNTHETIC delivery % (NSE equity bhavcopy format) for the last 120 sessions
         for d, text in delivery_texts(fr).items():
             s.delivery.store_text(d, text, source="synthetic-demo")
+        # SYNTHETIC corporate actions (chart markers, Data status row)
+        from app import corpactions
+
+        for year, rows in sorted(corp_action_rows(fr).items()):
+            corpactions.store_year(s.engine, year, corpactions.normalize_nse(rows))
         s.indices.refresh_catalogue(catalogue(cal), min_rows=5)
         s.indices.refresh_all()
         from app.scanner import ScanRequest

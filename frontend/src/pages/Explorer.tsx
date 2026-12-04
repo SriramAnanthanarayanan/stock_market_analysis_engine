@@ -444,7 +444,7 @@ export function ExplorerView(props: ExplorerViewProps) {
               zones={data.sr_zones ?? []}
               showZones={toggles.sr}
               extraShapes={chartShapes}
-              extraMarkers={[...term.vcpOverlay.markers, ...term.ipoOverlay.markers, ...term.multiYearOverlay.markers]}
+              extraMarkers={[...term.vcpOverlay.markers, ...term.ipoOverlay.markers, ...term.multiYearOverlay.markers, ...term.corpOverlay.markers]}
               volumeHighlights={[...term.vcpOverlay.volume, ...term.ipoOverlay.volume]}
               onCandleClick={labelOpen ? (c) => setLastClick({ ...c, n: Date.now() }) : undefined}
               resetKey={resetKey}

@@ -126,7 +126,12 @@ class Services:
 
         self.delivery = DeliveryService(self)
         self.extra_dataset_status.append(self.delivery.dataset_row)
-        self.split_actions = None  # symbol -> split / bonus actions (corporate actions), for health checks
+        # Corporate actions: NSE list (Yahoo fallback) for chart markers (app/corpactions.py)
+        from .corpactions import CorporateActionsService
+
+        self.corp_actions = CorporateActionsService(self)
+        self.extra_dataset_status.append(self.corp_actions.dataset_row)
+        self.split_actions = self.corp_actions.split_actions  # symbol -> split / bonus actions, for the health check
         self.scheduler = None  # set by startup when enabled
         self.bootstrap_state: dict[str, Any] = {"state": "pending"}
 
@@ -213,6 +218,8 @@ class Services:
                 # delivery % of every stock: same equity files (waits for the F&O update, then
                 # reads its files from the cache; downloads only what is still missing)
                 self.delivery.start_update(background=True, trigger="startup")
+                # corporate actions (chart markers): the NSE list, year by year (first run ~30 s)
+                self.corp_actions.start_update(background=True, trigger="startup")
             self.bootstrap_state["state"] = "done"
         except Exception as exc:
             log.exception("bootstrap failed")

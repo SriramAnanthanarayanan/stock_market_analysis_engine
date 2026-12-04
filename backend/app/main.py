@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     from .api.watchlist import router as watchlist_router
     from .api.groups import router as groups_router
     from .api.delivery import router as delivery_router
+    from .api.corpactions import router as corpactions_router
     from .api.routes import router
     from .services import Services
 
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     app.include_router(watchlist_router)
     app.include_router(groups_router)
     app.include_router(delivery_router)
+    app.include_router(corpactions_router)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
