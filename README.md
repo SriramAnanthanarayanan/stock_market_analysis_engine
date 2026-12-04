@@ -4,7 +4,7 @@ A personal market-analysis application for NSE-listed stocks. It finds predefine
 
 It is **not** a trading system, an advisory service or a signal generator. A pattern's *quality* is a geometric fit score, not a probability of success.
 
-> **Phase status: P1-P3, E1-E3, the advanced phases A1-A4 and the A5 improvements are implemented.** All 17 patterns, support/resistance zones, cross-scan pattern tracking, chart labelling, exports and the precision/recall evaluation tooling exist. **No label has been created yet, so real-chart precision and recall are unknown** - every threshold is still an initial default.
+> **Phase status: P1-P3, E1-E3, the advanced phases A1-A4, the A5 improvements and the 2026-12 data tools (broker data via OpenAlgo, data status, watchlist, industry groups, delivery %, corporate actions, AVWAP / Supertrend) are implemented.** All 17 patterns, support/resistance zones, cross-scan pattern tracking, chart labelling, exports and the precision/recall evaluation tooling exist. **No label has been created yet, so real-chart precision and recall are unknown** - every threshold is still an initial default.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -20,6 +20,7 @@ It is **not** a trading system, an advisory service or a signal generator. A pat
 | A4 | Confluence Dashboard: five-category explainable score from stored evidence, no double counting, freshness, coverage, same-session breakout + Marubozu + volume bonus, bearish separately, nine screens | **Done** |
 | A5 | Improvements: candlestick / line chart switch, running (incomplete) 1W / multi-month candle, VCP detector v2 (successive contractions T1 > T2 > ... -> pivot, drawn as a structure), IPO Base Breakout scanner, 10-day About to Break Out states, Multi-Year Breakouts (any number of years, with a what-happened-next study), confluence 1.2 (setups, IPO base, multi-year, dry-up, sector strength), drawings per user + text notes | **Done** (synthetic data only; VCP / IPO base / multi-year not validated on labelled real charts) |
 | F&O | F&O OI Buildup: the standalone "Bhav copy" futures price + OI buildup rules (unchanged) on NSE F&O / equity / index bhavcopy, existing-positions watchlist, delivery / basis / PCR / OI walls / ATM IV context | **Done** (rule not validated) |
+| D1 (2026-12) | Data and tools: your broker's candles through OpenAlgo (Yahoo stays the default, with an educational-use notice), Data status page (download completeness, years of history, data health, debug bundle), Watchlist with categories and notes, Industry group ranking, Delivery % for every stock, corporate-action markers, Anchored VWAP and Supertrend | **Done** (synthetic demo and a fake OpenAlgo server; not yet run against a real broker or live NSE data) |
 
 Patterns: Falling / Rising / Horizontal Channel, Rectangle, Ascending / Descending / Symmetrical Triangle, Falling / Rising Wedge (P1); Bullish / Bearish Flag, Bullish / Bearish Pennant, Double Top / Bottom, Head & Shoulders, Inverse Head & Shoulders (P2). Support/resistance zones are a shared feature shown in the Explorer.
 
@@ -77,7 +78,9 @@ backend/
     synthetic_multiyear.py  multi-year base fixtures (tests / self-test / offline demo)
     api/               routes.py, chart.py (Pattern Explorer payload), p3.py (tracks, outcomes, labels, evaluation, exports)
     data/              calendar.py, universe.py, ohlcv.py (hygiene, 4H, completion), store.py (cache + refresh)
-    providers/         base.py (interface), yahoo.py
+    providers/         base.py (interface), yahoo.py, openalgo.py (your broker via OpenAlgo)
+    datasource.py      active data source (Yahoo default / broker), switching, saved cache metadata
+    fake_openalgo.py   SYNTHETIC OpenAlgo server (tests, offline demo)
     indicators/        core.py (ATR Wilder, confirmed swing points)
     patterns/          base.py, shared.py, parallel.py, converging.py, continuation.py, reversals.py, engine.py
     lifecycle/         status.py (state machine, band/neckline models), tracking.py (cross-scan tracks)
@@ -98,30 +101,40 @@ backend/
     data/periods.py    1 / 3 / 6 / 12-month candles from completed daily candles
     api/               signals.py, vcp.py, ipo.py, multiyear.py, confluence.py, drawings.py (A1-A5 endpoints)
     evaluation/        labels.py (label validation, dataset split), engine.py (matching, metrics, compare, sweep)
+    datastatus.py      download coverage, years of history, data health checks, debug bundle
+    watchlist.py       watchlist categories, items, notes journal
+    groups.py          industry group ranking (NSE classification fetch, group indices, ranks)
+    delivery.py        delivery % of every stock (NSE equity bhavcopy)
+    corpactions.py     corporate actions (NSE list, Yahoo fallback) for chart markers
+    api/               datasource.py, data.py, watchlist.py, groups.py, delivery.py, corpactions.py (2026-12 endpoints)
   data/                screener.db, nifty500.csv, nse_fno.csv, nse_holidays.json
-  cache/               ohlcv/<interval>/<SYMBOL>.csv, yfinance tz cache
+  cache/               ohlcv/<interval>/<SYMBOL>.csv (Yahoo), ohlcv_openalgo/<interval>/<SYMBOL>.csv (broker), bhavcopy/, yfinance tz cache
   tests/               pytest suite (offline)
   scripts/synthetic_demo.py  offline demo server with SYNTHETIC data (UI checks without network access)
 frontend/
   src/api              typed client mirroring backend models
-  src/charts           PatternChart.tsx, OverlayPrimitive.ts, debug.ts, fib.ts, drawings.ts, vcpOverlay.ts (VCP + IPO base), lineData.ts, useChartTerminal.ts
+  src/charts           PatternChart.tsx, OverlayPrimitive.ts, debug.ts, fib.ts, drawings.ts, vcpOverlay.ts (VCP + IPO base), lineData.ts, useChartTerminal.ts,
+                       corpMarkers.ts (corporate actions), avwap.ts (Anchored VWAP), supertrend.ts
   src/components       scan controls, overview, filters/table, badges, LabelPanel.tsx
   src/pages            Dashboard.tsx, Explorer.tsx, History.tsx, Evaluation.tsx, CandlestickScanner.tsx, BreakoutScanner.tsx,
                        IndicatorScanner.tsx, IndexAnalysis.tsx, IndexExplorer.tsx, RRG.tsx, StageAnalysis.tsx,
                        FreshBreakoutScanner.tsx, AboutToBreakout.tsx, Week52Scanner.tsx, MultiYearBreakouts.tsx, VolumeShocker.tsx, VcpScanner.tsx, IpoBaseScanner.tsx,
-                       ConfluenceDashboard.tsx
-  src/components       StockChartPreview.tsx (preview drawer + fullscreen), DrawingSettingsPanel.tsx, VcpPanel.tsx, ConfluencePanel.tsx
+                       ConfluenceDashboard.tsx, DataSource.tsx, DataStatus.tsx, Watchlist.tsx, IndustryGroups.tsx, Delivery.tsx
+  src/components       StockChartPreview.tsx (preview drawer + fullscreen), DrawingSettingsPanel.tsx, VcpPanel.tsx, ConfluencePanel.tsx,
+                       DataSourceBanner.tsx (educational-use notice), WatchlistButton.tsx
   src/lib              drawingStore.ts (autosave, conflicts, tabs), openChart.tsx, timeframes.ts
   scripts/verify-ui.mjs  automated UI verification against the running app (scanner + Explorer)
   scripts/verify-p3.mjs  automated UI verification of labelling, evaluation and history
   scripts/verify-advanced.mjs  UI verification of A1-A4 (scanners, preview, multi-month, Fibonacci, drawing persistence, confluence)
   scripts/verify-improvements.mjs  UI verification of A5 (line chart, running candles, VCP v2, IPO base, About to Break Out, confluence, drawings)
-  tests/               unit tests (npm test): Fibonacci level maths, line-chart data
+  scripts/verify-data-tools.mjs  UI verification of the 2026-12 data tools (data source, data status, watchlist, groups, delivery, corporate actions, AVWAP / Supertrend)
+  tests/               unit tests (npm test): Fibonacci level maths, line-chart data, chart layers, corporate-action markers, AVWAP / Supertrend
 docs/                  pattern-rules.md, data-sources.md, validation.md, implementation-notes.md, indicators.md, marubozu-breakout.md,
                        charting-tools.md, rrg.md, index-universe.md, stage-analysis-implementation.md, advanced-features-audit.md,
                        first-time-breakout.md, volume-shocker.md, 52-week-breakouts.md, vcp-methodology.md, confluence-engine.md,
                        chart-preview.md, multi-month-timeframes.md, fibonacci-tools.md, chart-drawing-persistence.md,
-                       about-to-breakout.md, ipo-base.md, multi-year-breakouts.md
+                       about-to-breakout.md, ipo-base.md, multi-year-breakouts.md, fno-activity.md,
+                       data-source.md, data-status.md, watchlist.md, industry-groups.md, delivery.md, corporate-actions.md
 ```
 
 ---
@@ -287,6 +300,28 @@ curl.exe "http://127.0.0.1:8031/api/fno/activity?date=2026-11-13"
 curl.exe -X POST "http://127.0.0.1:8031/api/fno/refresh" -H "Content-Type: application/json" -d "{}"
 ```
 
+### Data source: Yahoo or your broker (OpenAlgo)
+
+Yahoo Finance is the default. It is unofficial and may be delayed, incomplete or revised, so while it is the source the app shows an **Educational use only** banner, a header badge and a footer notice. To use your own broker's data, run [OpenAlgo](https://openalgo.in) (self-hosted), log in to your broker there, then open **Data → Data source**, enter OpenAlgo's address and API key, **Test connection** and **Use my broker data**. Broker candles go to their own folder (`backend/cache/ohlcv_openalgo/`) with their own price basis; Yahoo's candles are kept, so switching back is quick. The app only reads history (`ping`, `intervals`, `history`); it never sends orders. The API key stays in the local database, masked in every response and never logged or exported. Broker logins expire daily: log in again in OpenAlgo. `docs/data-source.md`.
+
+### Data status, data health and debug logs (`/data`)
+
+**Data → Data status** answers "is the download finished?": per interval (1D / 1W / 1H) how many stocks are downloaded and up to date, which are stale, missing or failed, the years of history (median, maximum, histogram) and the other datasets (index history, universe lists, holidays, bhavcopies, industry classification, delivery %, corporate actions). The Stocks tab lists every stock's cache state; the Health tab runs diagnostics (duplicates, impossible OHLC, missing sessions, unadjusted splits, big gaps, zero volume; nothing is changed); **Download debug bundle (.zip)** collects status, errors, scans and log tails for a bug report (no API key, no drawings / watchlists / notes). The header strip's **Download details →** link opens this page. `docs/data-status.md`.
+
+### Watchlist (`/watchlist`)
+
+Press **W** (or ☆ Watchlist) in any chart preview to put the stock into one or more of your own categories with a one-line setup and a note; Space keeps stepping through the scanner list. The Watchlist page filters by category, status (Watching, Ready, In trade, Closed, Dropped) and review date, shows the price when added, change since, optional entry / stop / target with R:R, the latest confluence score and a notes journal; **Chart** opens the preview with the levels drawn. CSV export. `docs/watchlist.md`.
+
+### Industry groups, delivery %, corporate actions
+
+* **Markets → Industry Groups** (`/groups`): sectors, industries and basic industries (NSE classification, fetched in the background) ranked by an IBD-style composite of 3 / 6 / 9 / 12-month returns of equal-weighted group indices, with rank changes, RS 1-99, breadth and leaders. Display only. `docs/industry-groups.md`.
+* **Markets → Delivery %** (`/delivery`) and a Delivery % pane on 1D / 1W stock charts: the delivery percentage of every stock from the NSE equity bhavcopy (about one year, updated each evening). `docs/delivery.md`.
+* **Corporate actions** on every stock chart: splits, bonus issues, rights and demergers (dividends optional, Layers menu) as markers on the ex-date bar; the preview names the latest and the next announced action. `docs/corporate-actions.md`.
+
+### Anchored VWAP and Supertrend
+
+**Supertrend** (Indicators menu or the chip; ATR period 10, multiplier 3 by default) is computed in the backend exactly like TradingView's `ta.supertrend` and drawn green / red without a segment across a flip. **AVWAP** in the drawing toolbar anchors a volume-weighted average price (hlc3) on the clicked candle; it is stored like every drawing and recomputed on the timeframe shown. `docs/charting-tools.md`.
+
 ### Pattern history and outcomes (History page)
 
 Every live, full-catalogue scan links its detections to **tracks**: one `track_id` per formation across scans (the detection ID changes as the fit window slides; the track does not). After the first confirmed break the track keeps the frozen geometry and re-evaluates it on every later scan until it fails, is archived (20 bars) or the provider history changes. The History page lists tracks with filters (symbol, pattern, timeframe, track state, breakouts only; the API also filters by status, F&O status and dates) and shows each track's lifecycle events and post-breakout outcomes (return, MFE, MAE at 5/10/20 bars, signed in the break direction). The outcome summary flags groups with fewer than 30 complete observations; it is descriptive and never feeds detection.
@@ -329,12 +364,12 @@ curl.exe http://127.0.0.1:8031/api/evaluation/runs
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m app.selftest        # 121 checks: engine formulas, 4 cases x 17 patterns, Forming, precedence, S/R, regressions, E1 indicator references, A1-A5 checks
-.\.venv\Scripts\python.exe -m pytest              # 565 tests, offline (fixture provider)
+.\.venv\Scripts\python.exe -m app.selftest        # 125 checks: engine formulas, 4 cases x 17 patterns, Forming, precedence, S/R, regressions, E1 indicator references, A1-A5 checks
+.\.venv\Scripts\python.exe -m pytest              # 714 tests, offline (fixture provider, fake OpenAlgo / NSE sessions)
 
 cd ..\frontend
 npm run build                                     # strict TypeScript check + production bundle
-npm test                                          # 13 unit tests (Fibonacci level maths, line-chart data)
+npm test                                          # 27 unit tests (Fibonacci level maths, line-chart data, chart layers, corporate-action markers, AVWAP / Supertrend)
 node scripts/verify-ui.mjs ui-screenshots         # needs backend + frontend running and a completed 1D scan
 node scripts/verify-p3.mjs ui-screenshots         # labelling, evaluation, compare, sweep, history (creates labels/runs in the live DB)
 node scripts/verify-e1.mjs ui-screenshots         # scanners, indicators, panes, overlays, drawing tools (needs 1D + 1H scans)
@@ -345,11 +380,12 @@ node scripts/verify-advanced.mjs ui-screenshots   # A1-A4: new scanners, chart p
 node scripts/verify-advanced.mjs ui-screenshots --after-restart   # run after restarting the backend: the drawings of the first run survived
 node scripts/verify-improvements.mjs ui-screenshots   # A5: line chart, running candles, VCP v2, IPO base, About to Break Out, multi-year, confluence, drawings (needs 1D + 1W scans)
 node scripts/verify-improvements.mjs ui-screenshots --after-restart   # after restarting the backend: drawings, text note, line mode survived
+node scripts/verify-data-tools.mjs ui-screenshots # data source, data status, watchlist, industry groups, delivery %, corporate actions, AVWAP / Supertrend (ONLY=<section>)
 ```
 
 `verify-advanced.mjs` and `verify-improvements.mjs` create drawings (and a template) in the database and remove them again (their restart checks keep a few drawings until `--after-restart` removes them). The UI scripts use Edge/Chrome, or `PW_EXECUTABLE=<path to chromium>`.
 
-**Offline demo** (no Yahoo / NSE access): `.\.venv\Scripts\python.exe scripts\synthetic_demo.py --port 8031 --data-dir <dir>` serves SYNTHETIC data for 16 symbols (VCP breakout with a same-session Marubozu + volume shock, a VCP near its pivot, a four-contraction VCP, a stock about to break out of its 10-day high, two IPO listings, a ~10-year breakout and an older multi-year breakout, a 52-week breakout, the line patterns, random walks) and runs 1W, 1D and 1H scans at start. Then `npm run build; npx vite preview --port 5191 --strictPort`. `verify-advanced.mjs` and `verify-improvements.mjs` pass there; the older suites need live-size data for some checks (`verify-e1.mjs` accepts `E1_SYMBOL=RWALK E1_MIN_UNIVERSE=5`).
+**Offline demo** (no Yahoo / NSE access): `.\.venv\Scripts\python.exe scripts\synthetic_demo.py --port 8031 --data-dir <dir>` (add `--fake-openalgo-port 5000` for a SYNTHETIC OpenAlgo server, key `demo-openalgo-key-0001`) serves SYNTHETIC data for 16 symbols (VCP breakout with a same-session Marubozu + volume shock, a VCP near its pivot, a four-contraction VCP, a stock about to break out of its 10-day high, two IPO listings, a ~10-year breakout and an older multi-year breakout, a 52-week breakout, the line patterns, random walks) and runs 1W, 1D and 1H scans at start. Then `npm run build; npx vite preview --port 5191 --strictPort`. `verify-advanced.mjs`, `verify-improvements.mjs` and `verify-data-tools.mjs` (with `OA_KEY=demo-openalgo-key-0001` it also switches to the fake broker and back) pass there; the older suites need live-size data for some checks (`verify-e1.mjs` accepts `E1_SYMBOL=RWALK E1_MIN_UNIVERSE=5`).
 
 `verify-p3.mjs` writes two test labels and three evaluation runs into the live database (runs are an append-only record); delete the test labels afterwards (label panel in the Explorer, or `curl.exe -X DELETE http://127.0.0.1:8031/api/labels/<id>`).
 

@@ -438,6 +438,7 @@ class GroupService:
         self.cls_job: dict[str, Any] = {"state": "idle"}
         self._result: dict[str, Any] | None = None
         self._lock = threading.Lock()
+        self._rerun = False  # inputs changed while a computation ran: compute once more after it
         self._cls_auto_tried = False
         self._stop = threading.Event()
 
@@ -492,9 +493,11 @@ class GroupService:
                 )
                 found = save_classification(self.s.engine, res)
                 job.update(found=found, failed=sum(1 for v in res.values() if v[0] is None), stopped=stopped)
-            job.update(state="done" if not job.get("stopped") else "partial", finished_at=db.now_ist_iso())
-            if todo:
+                # rank with the new classification before this job reports done (a ranking that
+                # is already running computes once more), so no poller sees both jobs idle while
+                # the ranking still predates the classification
                 self.start(background=False)
+            job.update(state="done" if not job.get("stopped") else "partial", finished_at=db.now_ist_iso())
         except Exception as exc:
             log.exception("NSE industry classification failed")
             job.update(state="error", error=f"{type(exc).__name__}: {exc}", finished_at=db.now_ist_iso())
@@ -535,6 +538,9 @@ class GroupService:
     def start(self, background: bool = True) -> dict[str, Any]:
         with self._lock:
             if self.job.get("state") == "running":
+                # the running computation may have read its inputs before this change (e.g. a
+                # classification stored just now): it computes once more before it ends
+                self._rerun = True
                 return dict(self.job)
             self.job = {"state": "running", "started_at": db.now_ist_iso()}
             job = self.job
@@ -545,6 +551,18 @@ class GroupService:
         return dict(job)
 
     def _run(self, job: dict[str, Any]) -> None:
+        while True:
+            with self._lock:
+                self._rerun = False
+            outcome = self._compute()
+            with self._lock:
+                if self._rerun and outcome["state"] == "done":
+                    continue  # an input changed meanwhile: once more; the job stays "running"
+                job.update(outcome)
+                return
+
+    def _compute(self) -> dict[str, Any]:
+        """One computation; returns the job's final fields (state done / error)."""
         t0 = time.time()
         try:
             stocks, frames, bench = self._inputs()
@@ -569,10 +587,10 @@ class GroupService:
             tmp.write_text(json.dumps(res, default=str), encoding="utf-8")
             tmp.replace(self.path)
             self._result = res
-            job.update(state="done", finished_at=db.now_ist_iso(), seconds=res["seconds"])
+            return {"state": "done", "finished_at": db.now_ist_iso(), "seconds": res["seconds"]}
         except Exception as exc:
             log.exception("industry group ranking failed")
-            job.update(state="error", error=f"{type(exc).__name__}: {exc}", finished_at=db.now_ist_iso())
+            return {"state": "error", "error": f"{type(exc).__name__}: {exc}", "finished_at": db.now_ist_iso()}
 
     def stale(self) -> bool:
         res = self.result()

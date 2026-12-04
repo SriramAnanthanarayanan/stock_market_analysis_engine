@@ -79,7 +79,8 @@ try {
       await page.fill('[data-testid="oa-host"]', OA_HOST);
       await page.fill('[data-testid="oa-key"]', "wrong-key-for-test-0000");
       await page.click('[data-testid="oa-test"]');
-      await page.waitForSelector('[data-testid="oa-test-result"]', { timeout: 30000 });
+      // the page shows the last stored test result until the new one arrives
+      await page.waitForFunction(() => document.querySelector('[data-testid="oa-test-result"]')?.getAttribute("data-ok") === "false", null, { timeout: 30000 }).catch(() => null);
       check("wrong API key: test fails with the broker-login hint", (await page.getAttribute('[data-testid="oa-test-result"]', "data-ok")) === "false" && /logged out|refused/i.test(await page.innerText('[data-testid="oa-test-result"]')));
       await page.fill('[data-testid="oa-key"]', OA_KEY);
       await page.click('[data-testid="oa-test"]');
@@ -354,7 +355,11 @@ try {
     // industry level (needs the classification)
     const industry = await waitReady("industry");
     await page.click('[data-testid="groups-level-industry"]');
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="groups-table-row"]').length === n && location.search.includes("level=industry"), industry.ranked, { timeout: 15000 });
+    // the sector level can have as many ranked groups: wait for the industry names themselves
+    const wantNames = JSON.stringify(industry.groups.filter((g) => g.ranked).map((g) => g.name));
+    await page
+      .waitForFunction((w) => location.search.includes("level=industry") && JSON.stringify([...document.querySelectorAll('[data-testid="groups-table-row"] td:nth-child(4)')].map((t) => t.textContent.trim())) === w, wantNames, { timeout: 15000 })
+      .catch(() => null);
     const names = await page.$$eval('[data-testid="groups-table-row"] td:nth-child(4)', (tds) => tds.map((t) => t.textContent.trim()));
     check("industry level ranks the NSE industries", JSON.stringify(names) === JSON.stringify(industry.groups.filter((g) => g.ranked).map((g) => g.name)), names.join(", "));
     // basic industry + unranked groups

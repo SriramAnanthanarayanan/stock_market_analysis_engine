@@ -89,6 +89,7 @@ export function DataSource() {
     });
   const doTest = () =>
     run("test", async () => {
+      setTest(null); // never the previous result while the new test runs
       if (dirty) {
         const d = await dataSourceApi.saveOpenAlgo({ host: host.trim(), api_key: key.trim() || undefined, source, min_interval_s: Number(spacing) });
         setKey("");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { groupsApi, type GroupLevel, type GroupRow, type GroupsResponse, type MemberRow, type MembersResponse, type PeriodKey } from "../api/groups";
 import { ErrorNote, Panel } from "../components/common";
@@ -130,9 +130,14 @@ export function IndustryGroups() {
   const [params, setParams] = useSearchParams();
   const level = (params.get("level") as GroupLevel) || "sector";
   const group = params.get("group");
-  const [data, setData] = useState<GroupsResponse | null>(null);
+  const [raw, setRaw] = useState<GroupsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  // Never the previous level's groups under the new level's chip while it loads; a late answer
+  // for a level the user already left is dropped.
+  const data = raw && raw.level === level ? raw : null;
   const setParam = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) v ? next.set(k, v) : next.delete(k);
@@ -141,18 +146,22 @@ export function IndustryGroups() {
   const load = useCallback(() => {
     groupsApi
       .list(level)
-      .then((r) => (setData(r), setError(null)))
+      .then((r) => {
+        if (r.level !== levelRef.current) return;
+        setRaw(r);
+        setError(null);
+      })
       .catch((e) => setError(String(e?.message ?? e)));
   }, [level]);
   useEffect(load, [load]);
   useOnScanFinished("1d", null, load);
-  const busy = data?.job.state === "running" || data?.classification.job.state === "running";
+  const busy = raw?.job.state === "running" || raw?.classification.job.state === "running";
   useEffect(() => {
     if (!busy) return;
     const t = window.setTimeout(load, 2000);
     return () => window.clearTimeout(t);
-  }, [busy, data, load]);
-  const cl = data?.classification;
+  }, [busy, raw, load]);
+  const cl = raw?.classification; // the same for every level
   const nseReady = !!cl && cl.classified > 0;
   const rows = useMemo(() => (data?.groups ?? []).filter((g) => showAll || g.ranked), [data, showAll]);
   const unranked = (data?.groups ?? []).filter((g) => !g.ranked).length;
@@ -250,6 +259,11 @@ export function IndustryGroups() {
           )}
           {!cl.network_enabled && <span>(network disabled)</span>}
         </div>
+      )}
+      {!data && !error && (
+        <p className="text-sm text-muted" data-testid="groups-loading">
+          Loading…
+        </p>
       )}
       {data && !data.ready && (
         <p className="text-sm text-muted" data-testid="groups-computing">

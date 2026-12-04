@@ -214,3 +214,39 @@ def test_api_ranks_universe_with_classification(client_env):
     assert client.get("/api/groups/members", params={"level": "sector", "group": "Nope"}).status_code == 404
     rows = client.get("/api/data/status").json()["datasets"]
     assert any(x["key"] == "industry" and "3 of 5" in x["detail"] for x in rows)
+
+
+def test_input_change_during_a_running_ranking_computes_once_more(client_env):
+    """A classification stored while a ranking runs (e.g. the post-scan ranking) must not be
+    lost: start() during a computation makes it compute once more, and the job only reports
+    done after that, so a poller never sees an idle job with a ranking that predates the change."""
+    import threading
+
+    client, s, provider, settings = client_env
+    g = s.groups
+    for _ in range(400):  # a ranking the fixture's startup may have begun
+        if g.job.get("state") != "running":
+            break
+        time.sleep(0.01)
+    gate, entered, calls = threading.Event(), threading.Event(), []
+
+    def computation() -> dict:
+        calls.append(len(calls))
+        if len(calls) == 1:
+            entered.set()
+            gate.wait(5)  # the first computation is still running ...
+        return {"state": "done", "finished_at": "t", "seconds": 0.0}
+
+    g._compute = computation
+    g.start()
+    assert entered.wait(5)
+    assert g.start(background=False)["state"] == "running"  # ... when the input changes: no second job
+    assert g.job["state"] == "running" and len(calls) == 1
+    gate.set()
+    for _ in range(500):
+        if g.job["state"] != "running":
+            break
+        time.sleep(0.01)
+    assert g.job["state"] == "done" and len(calls) == 2  # computed once more, then done
+    g.start(background=False)  # idle: an ordinary single computation
+    assert len(calls) == 3 and g.job["state"] == "done"

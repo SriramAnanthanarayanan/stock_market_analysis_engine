@@ -33,6 +33,8 @@ The NSE classification (macro, sector, industry, basic industry) comes from the 
 - Started by the **Fetch for N stocks** button, or automatically on the first visit of the
   page when more than 20 % of the universe is unclassified (only when background jobs are on;
   tests and offline runs never reach NSE).
+- New classifications are ranked right away: the fetch job reports done only after the ranking
+  was computed with them (a ranking that is already running, e.g. after a scan, computes once more).
 - Stocks NSE does not classify, or not yet fetched, form the **Unclassified** group, which is
   listed but never ranked. Until the classification is fetched, the Industry and Basic industry
   tabs stay disabled and the sector level uses the universe list's `Industry` column.
