@@ -34,6 +34,9 @@ export interface ChartPrefs {
   showDelivery?: boolean; // NSE delivery % pane (1D / 1W stock charts)
   showCorpActions?: boolean; // splits / bonuses / rights / demergers / buybacks on their ex-date (stock charts)
   showDividends?: boolean; // dividend ex-dates (stock charts)
+  showSupertrend?: boolean; // Supertrend overlay (TradingView ta.supertrend; display only)
+  stPeriod?: number; // Supertrend ATR period (TradingView default 10)
+  stFactor?: number; // Supertrend ATR multiplier (TradingView default 3)
   logScale: boolean; // logarithmic price axis (long histories)
   chartType?: "candle" | "line"; // candlesticks or a line of closes (same data, same drawings)
   indicatorsIncludePartial?: boolean; // 1W / multi-month: EMA/RSI/ATR also on the running (incomplete) period
@@ -79,6 +82,9 @@ export const DEFAULT_PREFS: ChartPrefs = {
   showDelivery: false,
   showCorpActions: true, // a few markers per chart that explain gaps; dividends are opt-in
   showDividends: false,
+  showSupertrend: false,
+  stPeriod: 10,
+  stFactor: 3,
   logScale: false,
   chartType: "candle",
   indicatorsIncludePartial: false,

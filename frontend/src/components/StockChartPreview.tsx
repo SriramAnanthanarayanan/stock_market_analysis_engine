@@ -419,7 +419,7 @@ function PreviewDrawer({
               fitKey={term.fitKey}
               onReady={term.onReady}
               extraPanes={term.extraPanes}
-              overlayLines={term.stageOverlay.lines}
+              overlayLines={term.overlayLines}
               partialCandle={partial}
               volumeHighlights={volumeHighlights}
               focusT={focusT}

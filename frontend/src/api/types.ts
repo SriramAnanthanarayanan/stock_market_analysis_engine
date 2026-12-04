@@ -528,6 +528,16 @@ export interface TechMeta {
   config_hash: string;
 }
 
+export interface SupertrendSeries {
+  period: number;
+  factor: number;
+  values: (number | null)[];
+  /** 1 = up trend (line below price), -1 = down trend */
+  trend: (1 | -1 | null)[];
+  latest: { value: number | null; trend: 1 | -1 | null };
+  status: IndicatorStatus;
+}
+
 export interface IndicatorPayload extends TechMeta {
   times: number[];
   partial_included?: boolean; // the last time is the running (incomplete) period: provisional values
@@ -536,6 +546,8 @@ export interface IndicatorPayload extends TechMeta {
   rsi: (number | null)[];
   atr: (number | null)[];
   atr_pct: (number | null)[];
+  /** Supertrend (TradingView ta.supertrend; chart display only), when asked with st_period */
+  supertrend?: SupertrendSeries | null;
   latest: { close: number | null; ema: Record<string, number | null>; rsi: number | null; atr: number | null; atr_pct: number | null };
   status: { ema: Record<string, IndicatorStatus>; rsi: IndicatorStatus; atr: IndicatorStatus };
   params: {

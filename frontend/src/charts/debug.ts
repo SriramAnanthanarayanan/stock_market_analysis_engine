@@ -32,6 +32,8 @@ export interface ChartDebugInfo {
   selectedDrawing: string | null;
   drawingTool: string;
   overlayLines: number;
+  overlayLineIds: string[];
+  avwap: { id: string; points: number; first: { t: number; p: number } | null; last: { t: number; p: number } | null }[];
   rsLinePoints: number;
   /** NSE delivery % pane (lib/delivery) and its bars with a value. */
   deliveryPane: boolean;
@@ -84,6 +86,8 @@ export const chartDebug: ChartDebugInfo = {
   selectedDrawing: null,
   drawingTool: "none",
   overlayLines: 0,
+  overlayLineIds: [],
+  avwap: [],
   rsLinePoints: 0,
   deliveryPane: false,
   deliveryPoints: 0,

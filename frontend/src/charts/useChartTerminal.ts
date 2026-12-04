@@ -10,6 +10,7 @@ import { drawingsApi } from "../api/advanced";
 import { deliveryApi, type DeliverySeries } from "../api/delivery";
 import { corpActionsApi, type CorpActionsPayload } from "../api/corpactions";
 import { corpActionMarkers, corpClasses } from "./corpMarkers";
+import { supertrendLines } from "./supertrend";
 import { useDrawingStore } from "../lib/drawingStore";
 import { defaultFibSettings } from "./fib";
 import { isFib, type Anchor, type Drawing, type DrawingType } from "./drawings";
@@ -28,6 +29,9 @@ interface Source {
 
 /** State shared by every chart page (stock and index explorers): personal
  *  preferences, drawings, backend indicator series and technical overlays. */
+/** A payload together with the chart data key (see dataKey) it was fetched for. */
+type Keyed<T> = { key: string; value: T };
+
 export function useChartTerminal(chartId: string, src: Source | null, showParam?: string | null) {
   // Saved preferences (this browser) and the layers drawn. "?show=rsi,marubozu,..."
   // from a scanner row switches those layers on for this chart only: the override
@@ -73,55 +77,68 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
   );
   void chartId;
 
-  const [indicators, setIndicators] = useState<IndicatorPayload | null>(null);
-  const [tech, setTech] = useState<TechnicalPayload | null>(null);
-  const [techError, setTechError] = useState<string | null>(null);
-  const periods = useMemo(() => [...new Set(prefs.emas.map((e) => e.period))].sort((a, b) => a - b).join(","), [prefs.emas]);
   const startT = src?.candles[0]?.t;
+  // Series payloads remember the chart data they were computed for. After a symbol / timeframe /
+  // as-of switch the previous payload is never handed out while the new one loads: its bar times
+  // would join the new chart's time scale (daily times on a weekly chart squeeze the candles).
+  const dataKey = src && startT !== undefined ? [src.instrument ?? "stock", src.symbol, src.timeframe, src.asof ?? "", src.scanId ?? "", startT].join("|") : "";
+  const [indState, setIndState] = useState<Keyed<IndicatorPayload> | null>(null);
+  const [techState, setTechState] = useState<Keyed<TechnicalPayload> | null>(null);
+  const [techError, setTechError] = useState<string | null>(null);
+  const indicators = indState?.key === dataKey ? indState.value : null;
+  const tech = techState?.key === dataKey ? techState.value : null;
+  const periods = useMemo(() => [...new Set(prefs.emas.map((e) => e.period))].sort((a, b) => a - b).join(","), [prefs.emas]);
+  // Supertrend (display only): asked from the backend only while the overlay is on
+  const stPeriod = prefs.showSupertrend ? Math.max(2, Math.min(100, Math.round(prefs.stPeriod ?? 10) || 10)) : null;
+  const stFactor = Math.max(0.1, Math.min(20, prefs.stFactor ?? 3));
   useEffect(() => {
     if (!src || startT === undefined) return;
     let cancelled = false;
+    const key = dataKey;
     const q = { symbol: src.symbol, timeframe: src.timeframe, asof: src.asof, scan_id: src.scanId, start_t: startT, instrument: src.instrument ?? "stock" };
     const withPartial = !!prefs.indicatorsIncludePartial && !["1h", "4h", "1d"].includes(src.timeframe);
     api
-      .indicators({ ...q, ema: periods, rsi_period: prefs.rsiPeriod, atr_period: prefs.atrPeriod, include_partial: withPartial || null })
-      .then((r) => !cancelled && (setIndicators(r), setTechError(null)))
-      .catch((e) => !cancelled && (setIndicators(null), setTechError(e instanceof Error ? e.message : String(e))));
+      .indicators({ ...q, ema: periods, rsi_period: prefs.rsiPeriod, atr_period: prefs.atrPeriod, include_partial: withPartial || null, st_period: stPeriod, st_factor: stPeriod ? stFactor : null })
+      .then((r) => !cancelled && (setIndState({ key, value: r }), setTechError(null)))
+      .catch((e) => !cancelled && (setIndState(null), setTechError(e instanceof Error ? e.message : String(e))));
     return () => {
       cancelled = true;
     };
-  }, [src?.symbol, src?.timeframe, src?.asof, src?.scanId, src?.instrument, startT, periods, prefs.rsiPeriod, prefs.atrPeriod, prefs.indicatorsIncludePartial]);
+  }, [dataKey, periods, prefs.rsiPeriod, prefs.atrPeriod, prefs.indicatorsIncludePartial, stPeriod, stFactor]);
   useEffect(() => {
     if (!src || startT === undefined) return;
     let cancelled = false;
+    const key = dataKey;
     api
       .technical({ symbol: src.symbol, timeframe: src.timeframe, asof: src.asof, scan_id: src.scanId, start_t: startT, confirm: prefs.breakoutConfirm, instrument: src.instrument ?? "stock" })
-      .then((r) => !cancelled && setTech(r))
-      .catch(() => !cancelled && setTech(null));
+      .then((r) => !cancelled && setTechState({ key, value: r }))
+      .catch(() => !cancelled && setTechState(null));
     return () => {
       cancelled = true;
     };
-  }, [src?.symbol, src?.timeframe, src?.asof, src?.scanId, src?.instrument, startT, prefs.breakoutConfirm]);
+  }, [dataKey, prefs.breakoutConfirm]);
 
   // ---- E3: RS Line pane (rs_line.txt) and Stage Analysis (weekly)
-  const [rsLine, setRsLine] = useState<RSLinePayload | null>(null);
+  const [rsState, setRsState] = useState<Keyed<RSLinePayload> | null>(null);
+  const rsLine = rsState?.key === dataKey ? rsState.value : null;
   const [stage, setStage] = useState<StageDetail | null>(null);
   const instrument = src?.instrument ?? "stock";
   useEffect(() => {
     if (!src || startT === undefined || !prefs.showRsLine || !isScanTimeframe(src.timeframe)) {
-      setRsLine(null);
+      setRsState(null);
       return;
     }
     const tf = src.timeframe;
     let cancelled = false;
+    const key = dataKey;
     api
       .rsline({ symbol: src.symbol, instrument, timeframe: tf, asof: src.asof, scan_id: instrument === "stock" ? src.scanId : null, start_t: startT })
-      .then((r) => !cancelled && setRsLine(r))
-      .catch(() => !cancelled && setRsLine(null));
+      .then((r) => !cancelled && setRsState({ key, value: r }))
+      .catch(() => !cancelled && setRsState(null));
     return () => {
       cancelled = true;
     };
-  }, [src?.symbol, src?.timeframe, src?.asof, src?.scanId, instrument, startT, prefs.showRsLine]);
+  }, [dataKey, prefs.showRsLine]);
   useEffect(() => {
     if (!src) return;
     let cancelled = false;
@@ -199,6 +216,10 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
     }
     return { lines: [{ id: "30W EMA", color: "#E3A33B", times: ov.times, values: ov.ema30, width: 2 }], shapes };
   }, [stage, prefs.showStage, src?.timeframe]);
+  const overlayLines = useMemo<OverlayLine[]>(
+    () => [...stageOverlay.lines, ...(prefs.showSupertrend && indicators?.supertrend ? supertrendLines(indicators.times, indicators.supertrend) : [])],
+    [stageOverlay, prefs.showSupertrend, indicators],
+  );
 
   // ---- VCP geometry of the latest daily scan (daily charts only; never re-detected here)
   const [vcp, setVcp] = useState<VcpSymbol | null>(null);
@@ -377,6 +398,7 @@ export function useChartTerminal(chartId: string, src: Source | null, showParam?
     delivery,
     deliveryAvailable: !!deliveryPane,
     stageOverlay,
+    overlayLines,
     onReady,
     fitKey,
     actions,

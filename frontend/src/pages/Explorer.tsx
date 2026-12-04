@@ -464,7 +464,7 @@ export function ExplorerView(props: ExplorerViewProps) {
               fitKey={term.fitKey}
               onReady={term.onReady}
               extraPanes={term.extraPanes}
-              overlayLines={term.stageOverlay.lines}
+              overlayLines={term.overlayLines}
             />
           )}
           {!data && !error && <div className="h-[62vh] min-h-[420px]" />}

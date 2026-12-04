@@ -18,6 +18,7 @@ const TOOLS: { id: DrawTool; label: string; title: string }[] = [
   { id: "fib_retracement", label: "Fib", title: "Fibonacci retracement: click the start (P1) and end (P2) of the move; 0 at P2, 1 at P1" },
   { id: "fib_extension", label: "Fib ext", title: "Trend-based Fibonacci extension: click P1, P2 (the move) and P3 (end of the retracement); 1.0 = the P1-P2 move projected from P3" },
   { id: "text", label: "Text", title: "Annotation: click where the note goes, then edit its text in Settings" },
+  { id: "avwap", label: "AVWAP", title: "Anchored VWAP: click the anchor candle. The line is sum(hlc3 x volume) / sum(volume) from that candle to the latest one (TradingView's default source), recomputed on each timeframe" },
 ];
 
 const SAVE_LABEL: Record<SaveState, string> = { loading: "Loading drawings...", saved: "All drawings saved", saving: "Saving...", unsaved: "Unsaved changes", error: "Save failed - retrying", offline: "Drawings offline" };
@@ -140,6 +141,15 @@ export function ChartTerminalBar(p: Props) {
                   period
                   <input className="ctl h-7 w-14" type="number" min={2} max={100} value={prefs.atrPeriod} onChange={(e) => set({ atrPeriod: Math.max(2, Math.min(100, Math.round(Number(e.target.value)) || 14)) })} />
                 </span>
+                <label className="flex items-center gap-2" title="TradingView ta.supertrend: ATR bands on hl2 that only tighten; green below price in an up trend, red above price in a down trend. Display only">
+                  <input type="checkbox" checked={!!prefs.showSupertrend} onChange={(e) => set({ showSupertrend: e.target.checked })} data-testid="supertrend-visible" /> Supertrend
+                </label>
+                <span className="flex items-center gap-1 text-muted">
+                  ATR
+                  <input className="ctl h-7 w-14" type="number" min={2} max={100} value={prefs.stPeriod ?? 10} onChange={(e) => set({ stPeriod: Math.max(2, Math.min(100, Math.round(Number(e.target.value)) || 10)) })} title="ATR period (TradingView default 10)" data-testid="supertrend-period" />
+                  x
+                  <input className="ctl h-7 w-16" type="number" min={0.1} max={20} step={0.1} value={prefs.stFactor ?? 3} onChange={(e) => set({ stFactor: Math.max(0.1, Math.min(20, Math.round(Number(e.target.value) * 100) / 100 || 3)) })} title="ATR multiplier (TradingView default 3)" data-testid="supertrend-factor" />
+                </span>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={prefs.showBreakouts} onChange={(e) => set({ showBreakouts: e.target.checked })} /> Breakout markers (1D)
                 </label>
@@ -170,6 +180,9 @@ export function ChartTerminalBar(p: Props) {
         </button>
         <button className={chip(prefs.showAtr)} onClick={() => set({ showAtr: !prefs.showAtr })} data-testid="toggle-atr">
           ATR
+        </button>
+        <button className={chip(!!prefs.showSupertrend)} onClick={() => set({ showSupertrend: !prefs.showSupertrend })} title={`Supertrend ${prefs.stPeriod ?? 10} / ${prefs.stFactor ?? 3} (period and multiplier in Indicators)`} data-testid="toggle-supertrend">
+          Supertrend
         </button>
         <button className={chip(prefs.showDivergence)} onClick={() => set({ showDivergence: !prefs.showDivergence })} title="Regular RSI divergence on confirmed swing points" data-testid="toggle-divergence">
           RSI divergence

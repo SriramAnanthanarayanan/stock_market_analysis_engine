@@ -25,8 +25,8 @@ from sqlalchemy import Engine, delete, select
 from . import database as db
 from .config import CHART_TIMEFRAMES
 
-DRAWING_TYPES = ("hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text")
-ANCHORS = {"hline": 1, "vline": 1, "trend": 2, "ray": 2, "rect": 2, "channel": 3, "fib_retracement": 2, "fib_extension": 3, "text": 1}
+DRAWING_TYPES = ("hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text", "avwap")
+ANCHORS = {"hline": 1, "vline": 1, "trend": 2, "ray": 2, "rect": 2, "channel": 3, "fib_retracement": 2, "fib_extension": 3, "text": 1, "avwap": 1}  # avwap: anchored VWAP from the anchor bar (computed by the chart)
 USER_RE = re.compile(r"^[A-Za-z0-9_.@\-]{1,64}$")
 DEFAULT_USER = "local"
 
@@ -62,7 +62,7 @@ class DrawingIn(BaseModel):
     drawing_id: str = Field(pattern=ID_RE)
     instrument: Literal["stock", "index"] = "stock"
     symbol: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9&\-_.^ :/]+$")
-    drawing_type: Literal["hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text"]
+    drawing_type: Literal["hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text", "avwap"]
     anchors: list[Anchor] = Field(min_length=1, max_length=3)
     color: str = Field(default="#19C3DA", max_length=40)
     line_style: Literal["solid", "dashed", "dotted"] = "solid"
@@ -350,7 +350,7 @@ class TemplateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     template_id: str = Field(pattern=ID_RE)
     name: str = Field(min_length=1, max_length=80)
-    drawing_type: Literal["hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text"]
+    drawing_type: Literal["hline", "vline", "trend", "ray", "rect", "channel", "fib_retracement", "fib_extension", "text", "avwap"]
     scope: Literal["global", "symbol"] = "global"
     symbol: str | None = Field(default=None, max_length=80)
     settings: dict[str, Any]

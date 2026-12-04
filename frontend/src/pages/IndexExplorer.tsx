@@ -177,7 +177,7 @@ export function IndexExplorer() {
               fitKey={term.fitKey}
               onReady={term.onReady}
               extraPanes={term.extraPanes}
-              overlayLines={term.stageOverlay.lines}
+              overlayLines={term.overlayLines}
             />
           ) : (
             <div className="flex h-[62vh] min-h-[420px] items-center justify-center px-6 text-center text-sm text-muted" data-testid="index-chart-unavailable">

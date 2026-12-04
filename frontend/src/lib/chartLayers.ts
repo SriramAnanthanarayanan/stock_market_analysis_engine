@@ -10,7 +10,7 @@
 //   drawings are not overlays and stay as they are.
 import type { ChartPrefs } from "./prefs";
 
-type Flag = "showPattern" | "showContext" | "showLabels" | "showVolume" | "showDrawings" | "showRsi" | "showAtr" | "showMarubozu" | "showDailyLevels" | "showBreakouts" | "showDivergence" | "showRsLine" | "showStage" | "showVcp" | "showIpo" | "showMultiYear" | "showDelivery" | "showCorpActions" | "showDividends";
+type Flag = "showPattern" | "showContext" | "showLabels" | "showVolume" | "showDrawings" | "showRsi" | "showAtr" | "showMarubozu" | "showDailyLevels" | "showBreakouts" | "showDivergence" | "showRsLine" | "showStage" | "showVcp" | "showIpo" | "showMultiYear" | "showDelivery" | "showCorpActions" | "showDividends" | "showSupertrend";
 
 export interface LayerDef {
   key: string;
@@ -35,6 +35,7 @@ export const LAYERS: LayerDef[] = [
   { key: "multiyear", label: "Multi-year", flag: "showMultiYear", group: "signals", title: "Multi-year breakouts (1D and longer timeframes)" },
   { key: "stage", label: "Stage (1W)", flag: "showStage", group: "signals", title: "Stage Analysis: 30W EMA and base resistance / support (weekly chart)" },
   { key: "corp", label: "Corporate actions", flag: "showCorpActions", group: "signals", title: "NSE corporate actions on their ex-date: splits, bonuses, consolidations (yellow), rights, demergers, buybacks (purple). They explain sudden gaps (stock charts)" },
+  { key: "supertrend", label: "Supertrend", flag: "showSupertrend", group: "signals", title: "Supertrend (ATR period and multiplier in Indicators; TradingView defaults 10 / 3): green below price in an up trend, red above price in a down trend. Display only" },
   { key: "dividends", label: "Dividends", flag: "showDividends", group: "signals", title: "Dividend ex-dates (green, below the bar): the price usually opens lower by about the dividend (stock charts)" },
   { key: "rsi", label: "RSI pane", flag: "showRsi", group: "panes", title: "RSI pane" },
   { key: "atr", label: "ATR pane", flag: "showAtr", group: "panes", title: "ATR pane" },
@@ -63,6 +64,7 @@ const SHOW_TOKENS: Record<string, string[]> = {
   delivery: ["delivery"],
   corp: ["corp"],
   dividends: ["dividends"],
+  supertrend: ["supertrend"],
   ema: ["ema:20", "ema:50", "ema:200"],
 };
 

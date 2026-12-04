@@ -39,6 +39,53 @@ def atr_wilder(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int
     return out
 
 
+def supertrend(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int = 10, factor: float = 3.0) -> tuple[np.ndarray, np.ndarray]:
+    """Supertrend, a literal translation of TradingView's ``ta.supertrend(factor, atrPeriod)``.
+
+    Display only (chart overlay; docs/charting-tools.md): no detector or score reads it.
+    ATR = Wilder ATR (``atr_wilder``, the same as Pine's ``ta.atr``); bands on hl2:
+
+        upper = hl2 + factor * ATR, lower = hl2 - factor * ATR
+        lower := lower > lower[1] or close[1] < lower[1] ? lower : lower[1]
+        upper := upper < upper[1] or close[1] > upper[1] ? upper : upper[1]
+        direction: first ATR bar down; after an upper-band bar up when close > upper;
+                   after a lower-band bar down when close < lower; otherwise unchanged
+        line = lower band in an up trend, upper band in a down trend
+
+    Returns ``(line, trend)``: trend +1 up (line below price), -1 down, NaN while the ATR
+    is not ready. Each value uses the bar and earlier bars only.
+    """
+    high = np.asarray(high, dtype=float)
+    low = np.asarray(low, dtype=float)
+    close = np.asarray(close, dtype=float)
+    n = len(close)
+    line = np.full(n, np.nan)
+    trend = np.full(n, np.nan)
+    atr = atr_wilder(high, low, close, period)
+    hl2 = (high + low) / 2.0
+    up_raw = hl2 + factor * atr
+    lo_raw = hl2 - factor * atr
+    upper = np.full(n, np.nan)
+    lower = np.full(n, np.nan)
+    for i in range(n):
+        if not np.isfinite(atr[i]):
+            continue
+        prev_up = upper[i - 1] if i > 0 and np.isfinite(upper[i - 1]) else 0.0  # Pine nz()
+        prev_lo = lower[i - 1] if i > 0 and np.isfinite(lower[i - 1]) else 0.0
+        prev_close = close[i - 1] if i > 0 else np.nan
+        lower[i] = lo_raw[i] if (lo_raw[i] > prev_lo or prev_close < prev_lo) else prev_lo
+        upper[i] = up_raw[i] if (up_raw[i] < prev_up or prev_close > prev_up) else prev_up
+        if i == 0 or not np.isfinite(atr[i - 1]):
+            d = -1.0
+        elif line[i - 1] == upper[i - 1]:
+            d = 1.0 if close[i] > upper[i] else -1.0
+        else:
+            d = -1.0 if close[i] < lower[i] else 1.0
+        trend[i] = d
+        line[i] = lower[i] if d > 0 else upper[i]
+    return line, trend
+
+
 @dataclass(frozen=True)
 class SwingPoints:
     """Indices of confirmed swing highs/lows for lookback ``k``."""

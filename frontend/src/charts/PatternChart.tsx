@@ -30,6 +30,7 @@ import { DrawingPrimitive, TimeMapper, type Anchor, type Drawing, type DrawingTy
 import { useDrawingTools, type DrawStyle, type DrawTool } from "./useDrawingTools";
 import { chartDebug } from "./debug";
 import { toLineData } from "./lineData";
+import { anchoredVwap } from "./avwap";
 
 /** Extra line pane supplied by a page (e.g. the Stage Analysis RS Line, E3). */
 export interface ExtraPane {
@@ -58,6 +59,10 @@ export interface OverlayLine {
   values: (number | null)[];
   width?: 1 | 2 | 3;
   dashed?: boolean;
+  /** changes when the values change at the same length (e.g. new Supertrend parameters) */
+  version?: string;
+  /** per-point colour: the segment from a point to the next one takes that point's colour */
+  colors?: (string | null)[];
 }
 
 /** Extra candle marker supplied by a page (e.g. a breakout candle, a VCP breakout). */
@@ -184,8 +189,13 @@ function lineColor(role: string, dashed: boolean): string {
   return dashed ? C.projection : C.boundary;
 }
 
-function lineData(times: number[], values: (number | null)[]) {
-  return times.map((t, i) => (values[i] === null || values[i] === undefined ? { time: ts(t) } : { time: ts(t), value: values[i] as number }));
+function lineData(times: number[], values: (number | null)[], colors?: (string | null)[]) {
+  return times.map((t, i) => {
+    const v = values[i];
+    if (v === null || v === undefined) return { time: ts(t) };
+    const c = colors?.[i];
+    return c ? { time: ts(t), value: v, color: c } : { time: ts(t), value: v };
+  });
 }
 
 const shortDate = (iso: string) => {
@@ -433,7 +443,7 @@ export function PatternChart(props: PatternChartProps) {
     chartDebug.lineLast = pts.length ? { t: pts[pts.length - 1].t, v: pts[pts.length - 1].v } : null;
     chartDebug.partialCandle = !!partial;
     chartDebug.partialT = partial?.t ?? null;
-    drawRef.current?.update({ timeMap: new TimeMapper(dataTimes) });
+    drawRef.current?.update({ timeMap: new TimeMapper(dataTimes), bars: candles }); // bars: anchored VWAP drawings (completed candles)
     chartDebug.candles = candles.length;
     chartDebug.firstCandleTime = candles[0]?.t ?? null;
     chartDebug.lastCandleTime = candles[candles.length - 1]?.t ?? null;
@@ -462,7 +472,7 @@ export function PatternChart(props: PatternChartProps) {
   }, [indicators, emaKey]);
 
   // ---- page overlay lines on the price pane (backend values)
-  const overlayKey = (props.overlayLines ?? []).map((l) => `${l.id}:${l.values.length}:${l.color}`).join(",");
+  const overlayKey = (props.overlayLines ?? []).map((l) => `${l.id}:${l.values.length}:${l.color}:${l.version ?? ""}`).join(",");
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -470,10 +480,11 @@ export function PatternChart(props: PatternChartProps) {
     overlayLinesRef.current = [];
     for (const l of props.overlayLines ?? []) {
       const s = chart.addSeries(LineSeries, { color: l.color, lineWidth: l.width ?? 2, lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: l.id }, 0);
-      s.setData(lineData(l.times, l.values));
+      s.setData(lineData(l.times, l.values, l.colors));
       overlayLinesRef.current.push(s);
     }
     chartDebug.overlayLines = overlayLinesRef.current.length;
+    chartDebug.overlayLineIds = (props.overlayLines ?? []).map((l) => l.id);
     reapplyView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayKey, candles]);
@@ -768,7 +779,13 @@ export function PatternChart(props: PatternChartProps) {
     drawRef.current?.update({ drawings, selectedId: props.selectedDrawing ?? null, visible: prefs.showDrawings });
     chartDebug.drawings = drawings.length;
     chartDebug.selectedDrawing = props.selectedDrawing ?? null;
-  }, [drawings, props.selectedDrawing, prefs.showDrawings]);
+    chartDebug.avwap = drawings
+      .filter((d) => d.drawing_type === "avwap")
+      .map((d) => {
+        const c = anchoredVwap(candles, d.anchors[0]?.t ?? NaN);
+        return { id: d.drawing_id, points: c.length, first: c[0] ?? null, last: c[c.length - 1] ?? null };
+      });
+  }, [drawings, props.selectedDrawing, prefs.showDrawings, candles]);
   useEffect(() => {
     chartDebug.drawingTool = props.tool ?? "none";
     const creating = props.tool && props.tool !== "none" && props.tool !== "crosshair";

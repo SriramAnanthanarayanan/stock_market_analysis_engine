@@ -161,7 +161,7 @@ export function DrawingSettingsPanel({ d, timeframe, onPatch, onClose }: Props) 
                   data-testid={`ds-anchor-time-${i}`}
                 />
               )}
-              {d.drawing_type !== "vline" && (
+              {d.drawing_type !== "vline" && d.drawing_type !== "avwap" && (
                 <input
                   type="number"
                   step="any"

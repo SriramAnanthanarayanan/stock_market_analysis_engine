@@ -1,6 +1,6 @@
 // UI verification of the data tools (docs/data-source.md, docs/data-status.md,
 // docs/watchlist.md, docs/industry-groups.md, docs/delivery.md,
-// docs/corporate-actions.md, docs/charting-tools.md "Anchored VWAP / Supertrend"):
+// docs/corporate-actions.md, docs/charting-tools.md "Anchored VWAP and Supertrend"):
 //   node scripts/verify-data-tools.mjs [screenshotDir] [baseUrl]
 // Read-only on the data source by default. With OA_KEY (and OA_HOST, default
 // http://127.0.0.1:5000) it also switches to the broker via OpenAlgo, scans, and
@@ -531,6 +531,67 @@ try {
     const dsr = (await api("/api/data/status")).body.datasets.find((x) => x.key === "corp_actions");
     const st = (await api("/api/corporate-actions/status")).body;
     check("Data status lists the corporate-actions dataset", !!dsr && dsr.detail.includes(`${st.nse_actions} NSE actions`), dsr?.detail);
+  }
+
+  // ------------------------------------------------------------ Supertrend and anchored VWAP
+  if (want("avwap")) {
+    const sym = process.env.AVWAP_SYMBOL || "RWALK";
+    const ids = () => page.evaluate(() => window.__pasChart.overlayLineIds ?? []);
+    await page.goto(`${base}/explorer/${sym}?tf=1d`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.__pasChart?.candles > 0 && window.__pasChart?.timeframe === "1d", null, { timeout: 30000 });
+    await page.click('[data-testid="toggle-supertrend"]');
+    await page.waitForFunction(() => (window.__pasChart.overlayLineIds ?? []).includes("Supertrend 10 3"), null, { timeout: 15000 }).catch(() => null);
+    const ind = (await api(`/api/indicators?symbol=${sym}&timeframe=1d&st_period=10&st_factor=3`)).body;
+    const l1 = await ids();
+    check("Supertrend 10 / 3 drawn from the backend series", l1.includes("Supertrend 10 3") && ind.supertrend?.status === "ok", `${l1.join(", ")}; latest ${ind.supertrend?.latest.value} (${ind.supertrend?.latest.trend === 1 ? "up" : "down"})`);
+    await page.click('[data-testid="indicators-menu"]');
+    await page.fill('[data-testid="supertrend-factor"]', "2");
+    await page.waitForFunction(() => (window.__pasChart.overlayLineIds ?? []).includes("Supertrend 10 2"), null, { timeout: 15000 }).catch(() => null);
+    check("changing the multiplier redraws the Supertrend", (await ids()).includes("Supertrend 10 2"));
+    await page.fill('[data-testid="supertrend-factor"]', "3");
+    await page.click('[data-testid="indicators-menu"]');
+    await page.click('[data-testid="fit-content"]');
+    await page.waitForTimeout(500);
+    await shot("avwap-01-supertrend.png");
+    // anchored VWAP drawn with the tool
+    const before = (await api(`/api/drawings?symbol=${sym}`)).body.items.map((d) => d.drawing_id);
+    const box = await page.locator('[data-testid="pattern-chart"]').first().boundingBox();
+    await page.click('[data-testid="tool-avwap"]');
+    await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.35);
+    await page.waitForFunction(() => document.querySelector('[data-testid="draw-save-state"]')?.getAttribute("data-state") === "saved", null, { timeout: 15000 }).catch(() => null);
+    await page.waitForFunction(() => (window.__pasChart.avwap ?? []).some((a) => a.points > 0), null, { timeout: 15000 }).catch(() => null);
+    const made = (await api(`/api/drawings?symbol=${sym}`)).body.items.filter((d) => !before.includes(d.drawing_id));
+    const av = (await page.evaluate(() => window.__pasChart.avwap)).find((a) => made.some((d) => d.drawing_id === a.id));
+    check("AVWAP tool: one click creates a saved anchored-VWAP drawing", made.length === 1 && made[0].drawing_type === "avwap" && made[0].anchors.length === 1 && av?.points > 0, `${made.length} new, ${av?.points} points`);
+    // the line = sum(hlc3 x volume) / sum(volume) of the chart candles from the anchor bar
+    const ch = (await api(`/api/chart?symbol=${sym}&timeframe=1d`)).body;
+    let pv = 0;
+    let vol = 0;
+    let n = 0;
+    for (const c of ch.candles) {
+      if (!av || c.t < av.first.t) continue;
+      if (c.v !== null && c.v > 0) {
+        pv += ((c.h + c.l + c.c) / 3) * c.v;
+        vol += c.v;
+      }
+      if (vol > 0) n += 1;
+    }
+    const exp = vol > 0 ? pv / vol : null;
+    check("AVWAP value = cumulative hlc3 x volume / volume from the anchor candle", av && exp !== null && Math.abs(av.last.p - exp) <= 1e-9 * exp && n === av.points, `chart ${av?.last.p?.toFixed(4)} vs ${exp?.toFixed(4)} over ${n} candles`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await shot("avwap-02-daily.png");
+    await page.click('[data-testid="explorer-tf-1w"]');
+    await page.waitForFunction(() => window.__pasChart?.timeframe === "1w" && (window.__pasChart.avwap ?? []).some((a) => a.points > 0), null, { timeout: 30000 }).catch(() => null);
+    const wk = (await page.evaluate(() => window.__pasChart.avwap)).find((a) => a.id === av?.id);
+    check("weekly chart: the same drawing recomputed on weekly candles", wk && wk.points > 0 && wk.points < av.points, `${wk?.points} weekly points, last ${wk?.last?.p?.toFixed(2)}`);
+    await page.click('[data-testid="fit-content"]');
+    await page.waitForTimeout(500);
+    await shot("avwap-03-weekly.png");
+    // clean up: the test drawing and the Supertrend switch
+    for (const d of made) await api(`/api/drawings/${d.drawing_id}?version=${d.version}`, { method: "DELETE" });
+    await page.click('[data-testid="toggle-supertrend"]');
+    check("test drawing removed", !(await api(`/api/drawings?symbol=${sym}`)).body.items.some((d) => made.some((m) => m.drawing_id === d.drawing_id)));
   }
 } catch (e) {
   check("no exception", false, String(e?.stack || e));

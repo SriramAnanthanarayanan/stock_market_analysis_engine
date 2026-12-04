@@ -22,6 +22,7 @@ from ..breakouts import breakout_events, daily_reference
 from ..candlesticks import marubozu_events
 from ..config import CHART_SOURCE_INTERVAL, MULTI_MONTH_TIMEFRAMES, TECH_PARAM_META, config_hash, describe_config
 from ..data.ohlcv import prepare_series
+from ..indicators.core import supertrend
 from ..indicators.divergence import find_divergences
 from ..models import ChartTimeframe, Timeframe, Universe
 from ..scanner import find_latest_scan, get_scan, ipo_clause
@@ -171,8 +172,11 @@ def indicators(
     atr_period: int | None = Query(None, ge=2, le=100),
     instrument: str = INSTRUMENT,
     include_partial: bool = Query(False, description="1W / multi-month: also compute the running (incomplete) period; its values are provisional"),
+    st_period: int | None = Query(None, ge=2, le=100, description="Supertrend ATR period (chart display only; TradingView default 10); omitted = no Supertrend"),
+    st_factor: float = Query(3.0, gt=0, le=20, description="Supertrend ATR multiplier (TradingView default 3)"),
 ) -> dict[str, Any]:
-    """EMA / RSI / ATR series aligned with the chart candles from ``start_t``."""
+    """EMA / RSI / ATR series aligned with the chart candles from ``start_t``; with
+    ``st_period`` also the Supertrend (a display overlay: no detector reads it)."""
     _check_asof(asof)
     s = svc(request)
     tcfg = s.tech_cfg
@@ -197,6 +201,17 @@ def indicators(
     atr = ser["atr"]
     with np.errstate(divide="ignore", invalid="ignore"):
         atr_pct = atr / close * 100.0
+    st = None
+    if st_period is not None:
+        st_line, st_trend = supertrend(frame["high"].to_numpy(dtype=float), frame["low"].to_numpy(dtype=float), close, st_period, st_factor)
+        st = {
+            "period": st_period,
+            "factor": st_factor,
+            "values": _series(st_line, start),
+            "trend": [int(v) if np.isfinite(v) else None for v in st_trend[start:]],  # 1 up (line below price), -1 down
+            "latest": {"value": _num(st_line[-1]), "trend": int(st_trend[-1]) if np.isfinite(st_trend[-1]) else None},
+            "status": status(st_line, st_period),
+        }
     return {
         **_meta(s, symbol, timeframe, frame, cutoff, scan, instrument),
         "times": [epoch_s(t) for t in frame.index[start:]],
@@ -204,6 +219,7 @@ def indicators(
         "rsi": _series(ser["rsi"], start, 2),
         "atr": _series(atr, start),
         "atr_pct": _series(atr_pct, start, 3),
+        "supertrend": st,
         "latest": {
             "close": _num(close[-1]),
             "ema": {str(p): _num(v[-1]) for p, v in ser["ema"].items()},

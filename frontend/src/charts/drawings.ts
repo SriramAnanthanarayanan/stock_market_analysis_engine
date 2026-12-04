@@ -12,6 +12,7 @@ import type {
   Time,
 } from "lightweight-charts";
 import { LEVEL_COLORS, defaultFibSettings, fibLevels, ratioText, type FibSettings } from "./fib";
+import { anchoredVwap, type Bar, type CurvePoint } from "./avwap";
 
 // Manual drawings: their own primitive, never mixed with backend pattern
 // geometry. Every point is anchored to (bar start time in epoch seconds, price);
@@ -19,8 +20,8 @@ import { LEVEL_COLORS, defaultFibSettings, fibLevels, ratioText, type FibSetting
 // panning, resizing, switching panes or timeframes. Persistence:
 // lib/drawingStore.ts (database, docs/chart-drawing-persistence.md).
 
-export type DrawingType = "hline" | "vline" | "trend" | "ray" | "rect" | "channel" | "fib_retracement" | "fib_extension" | "text";
-export const ANCHOR_COUNT: Record<DrawingType, number> = { hline: 1, vline: 1, trend: 2, ray: 2, rect: 2, channel: 3, fib_retracement: 2, fib_extension: 3, text: 1 };
+export type DrawingType = "hline" | "vline" | "trend" | "ray" | "rect" | "channel" | "fib_retracement" | "fib_extension" | "text" | "avwap";
+export const ANCHOR_COUNT: Record<DrawingType, number> = { hline: 1, vline: 1, trend: 2, ray: 2, rect: 2, channel: 3, fib_retracement: 2, fib_extension: 3, text: 1, avwap: 1 };
 export const DRAWING_LABELS: Record<DrawingType, string> = {
   hline: "Horizontal line",
   vline: "Vertical line",
@@ -31,6 +32,7 @@ export const DRAWING_LABELS: Record<DrawingType, string> = {
   fib_retracement: "Fib retracement",
   fib_extension: "Trend-based Fib extension",
   text: "Annotation (text)",
+  avwap: "Anchored VWAP",
 };
 
 export interface Anchor {
@@ -118,6 +120,8 @@ export interface PixelMapper {
   y: (p: number) => number | null;
   width: number;
   height: number;
+  /** anchored VWAP line of a drawing on the chart's bars ([] for other types) */
+  curve?: (d: Drawing) => CurvePoint[];
 }
 
 type Pt = { x: number; y: number };
@@ -150,6 +154,14 @@ export function extendSegment(a: Pt, b: Pt, width: number, left: boolean, right:
 }
 
 function pts(d: Drawing, m: PixelMapper): (Pt | null)[] {
+  if (d.drawing_type === "avwap") {
+    // the handle sits on the line's first point (the anchor bar), not on the clicked price
+    const first = m.curve?.(d)[0];
+    const a = d.anchors[0];
+    const x = m.x(first?.t ?? a.t);
+    const y = m.y(first?.p ?? a.p);
+    return [x === null || y === null ? null : { x, y }];
+  }
   return d.anchors.map((a) => {
     const x = m.x(a.t);
     const y = m.y(a.p);
@@ -233,6 +245,20 @@ export function hitTest(drawings: Drawing[], m: PixelMapper, p: Pt, selectedId: 
         if (y !== null && p.x >= x0 - HIT_PX && p.x <= x1 + HIT_PX) dist = Math.min(dist, Math.abs(p.y - y));
       }
       for (let i = 0; i + 1 < P.length; i++) dist = Math.min(dist, distToSegment(p, P[i], P[i + 1]));
+    } else if (t === "avwap") {
+      dist = Math.hypot(p.x - P[0].x, p.y - P[0].y);
+      let prev: Pt | null = null;
+      for (const q of m.curve?.(d) ?? []) {
+        const x = m.x(q.t);
+        const y = m.y(q.p);
+        if (x === null || y === null) {
+          prev = null;
+          continue;
+        }
+        const cur = { x, y };
+        if (prev && Math.max(prev.x, cur.x) >= p.x - HIT_PX && Math.min(prev.x, cur.x) <= p.x + HIT_PX) dist = Math.min(dist, distToSegment(p, prev, cur));
+        prev = cur;
+      }
     }
     if (dist <= HIT_PX) return { id: d.drawing_id, handle: null };
   }
@@ -392,6 +418,33 @@ class DrawRenderer implements IPrimitivePaneRenderer {
           ctx.restore();
         } else if (isFib(t)) {
           drawFib(ctx, d, P, { ...m, width: W }, W);
+        } else if (t === "avwap") {
+          const c = m.curve?.(d) ?? [];
+          let open = false;
+          for (const q of c) {
+            const x = m.x(q.t);
+            const y = m.y(q.p);
+            if (x === null || y === null) {
+              open = false;
+              continue;
+            }
+            if (open) ctx.lineTo(x, y);
+            else ctx.moveTo(x, y);
+            open = true;
+          }
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(P[0].x, P[0].y, 3, 0, Math.PI * 2);
+          ctx.fill();
+          const last = c[c.length - 1];
+          const lx = last ? m.x(last.t) : null;
+          const ly = last ? m.y(last.p) : null;
+          if (last && lx !== null && ly !== null) {
+            const text = `${d.style?.label ? `${d.style.label} ` : ""}AVWAP ${last.p.toFixed(2)}`;
+            ctx.fillText(text, Math.min(lx + 6, W - ctx.measureText(text).width - 4), ly - 5);
+          } else if (!c.length) {
+            ctx.fillText("AVWAP: anchor outside the loaded candles", P[0].x + 6, P[0].y - 5);
+          }
         }
         ctx.restore();
         if (d.drawing_id === this.src.selectedId) {
@@ -428,6 +481,9 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
   selectedId: string | null = null;
   visible = true;
   timeMap = new TimeMapper([]);
+  /** the chart's completed candles (anchored VWAP drawings) */
+  bars: Bar[] = [];
+  private curves = new Map<number, CurvePoint[]>();
   private chart: IChartApi | null = null;
   private series: ISeriesApi<SeriesType> | null = null;
   private requestUpdate: (() => void) | null = null;
@@ -447,10 +503,23 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
     return this.views;
   }
   /** Only requests a repaint of this layer - the chart's series are untouched. */
-  update(patch: Partial<Pick<DrawingPrimitive, "drawings" | "preview" | "selectedId" | "visible" | "timeMap">>): void {
+  update(patch: Partial<Pick<DrawingPrimitive, "drawings" | "preview" | "selectedId" | "visible" | "timeMap" | "bars">>): void {
+    if (patch.bars && patch.bars !== this.bars) this.curves.clear();
     Object.assign(this, patch);
     this.requestUpdate?.();
   }
+  /** Anchored VWAP of a drawing on the current bars, cached by anchor time until the bars change. */
+  curveOf = (d: Drawing): CurvePoint[] => {
+    if (d.drawing_type !== "avwap" || !d.anchors.length) return [];
+    const t = d.anchors[0].t;
+    let c = this.curves.get(t);
+    if (!c) {
+      if (this.curves.size > 64) this.curves.clear(); // previews while placing the anchor
+      c = anchoredVwap(this.bars, t);
+      this.curves.set(t, c);
+    }
+    return c;
+  };
   mapper(): PixelMapper | null {
     const chart = this.chart;
     const series = this.series;
@@ -462,6 +531,7 @@ export class DrawingPrimitive implements ISeriesPrimitive<Time> {
       y: (p) => series.priceToCoordinate(p),
       width: ts.width(),
       height: chart.panes()[0]?.getHeight() ?? 0,
+      curve: this.curveOf,
     };
   }
   /** Pixel position on the main pane -> (bar time, price). */
