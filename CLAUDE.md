@@ -2,7 +2,7 @@
 
 Project memory for Claude Code sessions in this repository. It describes what the project is, how to run and verify it, what you must never break, where the project stands, and what comes next.
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-10.
 
 ## What this is
 
@@ -54,7 +54,7 @@ What the first start of a fresh clone does:
 - Creates `backend/data/screener.db`, which is not in git.
 - Refreshes the universe and the NSE holiday calendar.
 - Downloads full index history from NSE, going back to 1990. This takes about 10 minutes and runs in the background.
-- The scheduler's startup scans download full stock history from Yahoo into `backend/cache/`, which is not in git (~465 MB).
+- The scheduler's startup scans download full stock history from Yahoo into `backend/cache/`, which is not in git (~465 MB as CSV before 2026-12-10; Parquet since, expected roughly 1/7 of that).
 
 ## Stack and layout
 
@@ -63,7 +63,7 @@ What the first start of a fresh clone does:
   - `database.py`: schema and append-only migrations.
   - `patterns/`: detectors and engine.
   - `lifecycle/`: status state machine and cross-scan tracking.
-  - `data/`: calendar, universe, OHLCV cleaning, cache store.
+  - `data/`: calendar, universe, OHLCV cleaning, cache store (`store.py`), candle files (`cachefile.py`: Parquet default / CSV, per-file locks, verified conversion).
   - `providers/yahoo.py`: Yahoo download provider.
   - `indices/`: NSE index registry and history.
   - `stage/`: Stage Analysis and RS Line.
@@ -73,7 +73,7 @@ What the first start of a fresh clone does:
   - `signals/`: shared crossing engine, shared level engine (`levels.py`), Darvas box (`darvas.py`), fresh 10-day + 52-week breakouts, multi-year breakouts (`multiyear.py`), Volume Shocker, normalized evidence (`evidence.py`), NSE 52-week reference.
   - `fno/`: F&O OI Buildup (NSE bhavcopy parse / fetch / store, the user's unchanged selection rule, context metrics, service + job).
   - `providers/openalgo.py` + `datasource.py`: the user's broker via OpenAlgo and the active-source switch (Yahoo default; each source has its own cache folder and price basis). `fake_openalgo.py`: SYNTHETIC OpenAlgo server for tests and the demo.
-  - `datastatus.py`: Data status page (download coverage, years of history, health checks, debug bundle). `watchlist.py`: categories, items, notes journal. `groups.py`: industry group ranking. `delivery.py`: delivery % of every stock. `corpactions.py`: corporate actions for chart markers. `indicators/core.py` also has `supertrend()` (display only).
+  - `datastatus.py`: Data status page (download coverage, years of history, health checks, debug bundle). `storage.py`: where the data lives + sizes (Storage card) and the background candle-cache conversion job. `watchlist.py`: categories, items, notes journal. `groups.py`: industry group ranking. `delivery.py`: delivery % of every stock. `corpactions.py`: corporate actions for chart markers. `indicators/core.py` also has `supertrend()` (display only).
   - `vcp/`: VCP detector v2. `ipo/`: IPO base detector. `confluence/`: confluence score + snapshots. `drawings.py`: chart drawings in the DB (per user). `data/periods.py`: 1/3/6/12-month candles and the running (incomplete) 1W / multi-month candle.
   - `synthetic*.py`: deterministic fixtures (`synthetic_vcp.py`, `synthetic_ipo.py`, `synthetic_multiyear.py` for VCP / IPO base / multi-year breakouts).
   - `scripts/synthetic_demo.py`: offline demo server with SYNTHETIC data (for UI checks without network).
@@ -83,7 +83,7 @@ What the first start of a fresh clone does:
   - `src/charts/supertrend.ts` (one line, coloured per point), `avwap.ts` (Anchored VWAP drawing, computed from the chart's completed candles), `corpMarkers.ts` (corporate-action markers). `charts/useChartTerminal.ts` keys the indicator / technical / RS payloads to the chart data they were fetched for (a previous timeframe's times never join the time scale). `components/DataSourceBanner.tsx` (educational-use notice), `components/WatchlistButton.tsx` (W in the preview).
   - Pages are in `src/pages/`. `components/StockChartPreview.tsx` is the preview drawer every table opens (`lib/openChart.tsx`; Space / Shift+Space step through the table, `lib/chartNav.ts`); `lib/chartLayers.ts` + `components/LayersMenu.tsx`: Layers / Labels / Hide all (H), saved in the browser, scanner `show=` overrides never saved; `lib/drawingStore.ts` syncs drawings with the DB.
 - **Data:**
-  - Candles are cached as CSV in `backend/cache/ohlcv/<interval>/<SYMBOL>.csv` (Yahoo) and `backend/cache/ohlcv_openalgo/<interval>/<SYMBOL>.csv` (broker, basis `broker_raw`).
+  - Candles are cached as Parquet in `backend/cache/ohlcv/<interval>/<SYMBOL>.parquet` (Yahoo + NSE indices) and `backend/cache/ohlcv_openalgo/<interval>/<SYMBOL>.parquet` (broker, basis `broker_raw`). `PAS_CACHE_FORMAT=csv` (or no pyarrow) keeps CSV; both formats stay readable, the newer file wins, and a startup job converts to the configured format (`docs/data-sources.md` "Cache file format").
   - Metadata is in the `market_data` table.
   - Committed snapshots are in `backend/data/`: `nse_holidays.json` (tests need it), `nifty500.csv`, `nse_fno.csv`, `index_intraday_candidates.json`.
 
@@ -103,6 +103,7 @@ What the first start of a fresh clone does:
 | Delivery % | Done 2026-12-03 (`docs/delivery.md`, `/delivery`, migration 16). Every stock's delivery % from the NSE full equity bhavcopy (the file F&O already downloads; shared cache); ~1 year backfill (`PAS_DELIVERY_BACKFILL_SESSIONS` 260) at startup and with the evening F&O job; page + Delivery % pane on 1D / 1W stock charts (weekly = sum / sum). Display only. |
 | Corporate actions | Done 2026-12-04 (`docs/corporate-actions.md`, migration 17). NSE corporate-action list (back to 2000; Yahoo dividends / splits as fallback) as markers on the ex-date bar (1W and longer: the bar containing it); Layers "Corporate actions" on, "Dividends" off by default; preview line with the next announced action; feeds the Data health check "split / bonus looks unadjusted". Never changes candles. |
 | AVWAP / Supertrend | Done 2026-12-04 (`docs/charting-tools.md` "Anchored VWAP and Supertrend"). Supertrend = TradingView `ta.supertrend` translated literally in the backend (`/api/indicators?st_period=&st_factor=`, request parameters, default 10 / 3, off by default; TechnicalConfig unchanged). AVWAP = drawing type `avwap` (1 anchor): hlc3 x volume from the anchor candle over the chart's completed candles, on the timeframe shown. |
+| Parquet candle cache | Done 2026-12-10 (user: "Can we change the data format to parquet to save storage"). `app/data/cachefile.py` + `app/storage.py`, `PAS_CACHE_FORMAT` (default parquet), `pyarrow>=16` in requirements. zstd 9 + BYTE_STREAM_SPLIT floats + delta timestamps: 15.5 vs 116 bytes per candle on Yahoo-like data (synthetic demo cache 6.2 -> 1.7 MB; its random full-precision floats compress less). Values exact (float64, NaN kept, timestamps to the us; loads into the same frame as the CSV loader). Background conversion at every start: read, write, read back + compare, then delete the CSV and update `market_data.file_path`; failures keep the CSV. Rollback: `PAS_CACHE_FORMAT=csv` converts back (needed before running an older app version, which reads CSV only). Storage card on Data status (database, candle folders per interval / format, bhavcopy, lists, logs: paths + sizes). Scan results identical after conversion (pytest + demo: detections and evidence equal; only cross-scan `track_id` differs on the demo). Not yet run on the live cache. |
 | DetectionConfig | **1.3.0**, hash `9c33f4bf86016487`. Tuned by chart review for H&S, doubles, flags and wedges; see `docs/pattern-tuning-1.3.0.md`. |
 | StageConfig | **1.5.0** `b3c32f0c00891b3e`. Implements the user's confluence entry setup. Variable-length base of **>= 52 weeks inside a 40 % band** (tight = also 52 weeks inside 30 %), display-only targets (base height, Weinstein swing rule) - **explicitly requested by the user on 2026-11-15 / 16**. **Do not change otherwise.** |
 | TechnicalConfig / IndexConfig | 1.0.0 / 1.0.0 |
@@ -111,7 +112,7 @@ What the first start of a fresh clone does:
 | DB schema | 17. Migrations 13-17 (2026-12, new tables only): 13 `app_settings` (data source; the OpenAlgo key) + `market_data_saved` (cache metadata of the inactive source), 14 `watchlist_categories` / `watchlist_items` / `watchlist_notes`, 15 `stock_industry` (NSE classification), 16 `stock_delivery` / `delivery_sessions`, 17 `corporate_actions` / `corporate_action_fetches`. Migration 12 added `ipo_listings.split_factor` / `splits_checked_at`. Migration 11 added `ipo_listings` (recent-IPO universe: NSE past public issues). Migration 10 added the F&O tables (`fno_sessions`, `fno_futures`, `fno_underlying`, `fno_option_summary`, `fno_runs`, `fno_signals`, `fno_watchlist`; new tables only). Migration 9 added IPO config columns on `scans`, `stocks.listing_date` / `listing_date_source`, `chart_drawings.owner` (default `local`) / `created_timeframe`, VCP v2 contraction metrics. Migration 8 added `signal_evidence`, `vcp_formations`, `vcp_contractions`, `confluence_runs`, `confluence_snapshots`, `chart_drawings`, `chart_drawing_history`, `drawing_templates`, `nse_52w_reference` and signal/VCP config columns on `scans`. |
 | Data depth | Stocks 1D/1W: full Yahoo history (from 1996 or listing). 1H: Yahoo's ~730-day cap, and the local cache keeps growing. NSE indices: back to their start (NIFTY 50 from 1990). |
 | Charts | Send the whole history. Open on the latest bars or the selected formation. **Fit** shows everything; **Log** switches to a log price scale. |
-| Tests | pytest 714 (2026-12-04; incl. F&O, recent IPOs, missed-job catch-up, OpenAlgo, data status, watchlist, groups, delivery, corporate actions, Supertrend / AVWAP), `python -m app.selftest` 125, `npm test` 27 (Fibonacci maths, line data, chart layers, corporate-action markers, AVWAP / Supertrend). On the synthetic demo (2026-12-04): verify-data-tools 87/87 with `OA_KEY` (fake OpenAlgo), verify-advanced 53/53 (+3/3 `--after-restart`), verify-improvements 47/47 (+4/4), verify-chart-nav 20/20, verify-ui 27/28, verify-e1 36/37, verify-e2 21/25, verify-e3 12/14 (the known demo data gaps). On the live app (2026-11-16 / 17): verify-ui 28/28, verify-e2 25/25, verify-e3 14/14, verify-chart-nav 21/21 (verify-e1 not run on live: it deletes every drawing of its test symbol). The 2026-12 features have not run on the live app yet. |
+| Tests | pytest 725 (2026-12-10; incl. F&O, recent IPOs, missed-job catch-up, OpenAlgo, data status, watchlist, groups, delivery, corporate actions, Supertrend / AVWAP, Parquet cache), `python -m app.selftest` 125, `npm test` 28 (Fibonacci maths, line data, chart layers, corporate-action markers, AVWAP / Supertrend, byte sizes). On the synthetic demo (2026-12-10, Parquet cache): verify-data-tools 91/91 with `OA_KEY` (fake OpenAlgo; incl. the storage card), verify-advanced 53/53 (+3/3 `--after-restart`), verify-improvements 47/47 (+4/4), verify-chart-nav 20/20, verify-ui 27/28, verify-e1 36/37, verify-e2 21/25, verify-e3 12/14 (the known demo data gaps). On the live app (2026-11-16 / 17): verify-ui 28/28, verify-e2 25/25, verify-e3 14/14, verify-chart-nav 21/21 (verify-e1 not run on live: it deletes every drawing of its test symbol). The 2026-12 features have not run on the live app yet. |
 | Live 1D scan | 782 of 784 symbols (2026-11-16, with the recent IPOs; 500 of 502 before). BAGMANE and DUMMYHEG have no Yahoo data; that is expected. |
 | Recent-IPO universe | Done 2026-11-16 (user: "download all the newly listed IPO data"). Universe `ipo` ("Recent IPOs", part of `all`) = NSE past public issues (`/api/public-past-issues`): mainboard IPOs + SME IPOs now on the main board, listed in the last `recent_ipo_years` (3), trading on the main board (EQUITY_L series EQ / BE). EQUITY_L alone is not used: its dates include SME migrations, BSE direct listings, demergers, rights entitlements. 327 members live (264 new symbols, full Yahoo history downloaded). `stocks.listing_date_source = nse_ipo` (the equity-list refresh never overwrites it). IPO base rows show the issue price on the chart basis: band-checked (NSE `issuePrice` is wrong for ~11 %) and divided by the Yahoo split / bonus factor since listing (12 live IPOs split, e.g. CORDELIA 10:1). Not scanned: SME stocks still on NSE Emerge. Docs: `docs/data-sources.md` "Recent IPOs", `docs/ipo-base.md`. |
 
@@ -133,7 +134,7 @@ What the first start of a fresh clone does:
 6. **Nothing manufactured.** Never fill missing sessions or guess volume. Unquantified rules must be configurable and flagged as ASSUMPTION in code, the UI and docs.
 7. **The frontend never re-detects.** It renders backend geometry. Every geometry point carries `t` (bar start, Unix seconds) and `i` (bar index). The chart API realigns stored geometry by timestamp.
 8. **Tests stay offline.** They use the fixture provider and `FakeHistory`, never the network or the real DB.
-9. **Longer history must not change detections.** This was verified: 334 detections were identical before and after the full-history backfill.
+9. **Longer history must not change detections.** This was verified: 334 detections were identical before and after the full-history backfill. The same holds for the cache file format: a Parquet file must load into exactly the frame the CSV loader returns (`test_cache_format.py`, scan results identical after conversion); the conversion deletes a CSV only after the read-back check.
 10. **One detector per signal.** Scanners publish their results as `signal_evidence` rows (`signals/evidence.py` adapters only re-label). The Confluence engine and dashboards read evidence; they never detect.
 11. **Drawings and the watchlist are user data.** They are removed only by the user's delete action; imports never overwrite a newer copy; migrations never drop them; the debug bundle never contains them. Verify scripts remove only the test items they created.
 12. **SignalConfig / VCPConfig / ConfluenceConfig / IPOConfig** follow rule 2 (version bump, `KNOWN_*_HASHES`, `*_PARAM_META`, docs). A changed hash makes the scheduler rescan.
@@ -159,7 +160,7 @@ node scripts/verify-improvements.mjs <dir>   # A5; needs 1D + 1W scans; writes a
 node scripts/verify-improvements.mjs <dir> --after-restart
 node scripts/verify-fno.mjs <dir>   # F&O OI Buildup; needs stored NSE sessions; edits and restores the F&O watchlist
 node scripts/verify-chart-nav.mjs <dir>   # preview keyboard stepping + Layers / Labels / Hide all; read-only (NAV_PAGE=/vcp for another table)
-node scripts/verify-data-tools.mjs <dir>   # data source, data status, watchlist, groups, delivery, corporate actions, AVWAP / Supertrend (ONLY=source,status,watchlist,groups,delivery,corp,avwap); creates and removes its own watchlist items / drawings
+node scripts/verify-data-tools.mjs <dir>   # data source, data status (incl. storage card), watchlist, groups, delivery, corporate actions, AVWAP / Supertrend (ONLY=source,status,watchlist,groups,delivery,corp,avwap); creates and removes its own watchlist items / drawings
 OA_KEY=<key> node scripts/verify-data-tools.mjs <dir>   # also switches to the broker via OpenAlgo (OA_HOST), scans, switches back to Yahoo
 ```
 
@@ -185,6 +186,7 @@ OA_KEY=<key> node scripts/verify-data-tools.mjs <dir>   # also switches to the b
   - Pre-2006 daily data has stale flat prints; the cleaner drops them (>20% jump, zero volume, no range).
 - The scheduler runs scans only when a new completed candle exists. A weekday `after_close` job (16:01 IST = close + settle + 1) ticks 1D/1W; the interval jobs are anchored to app start. Index refresh runs weekdays at 16:15 IST. Jobs missed while the PC slept run once on wake (`misfire_grace_time=None`, coalesced; resume watchdog calls `scheduler.wakeup()`); before 2026-11-17 they were dropped after 10 min.
 - The UI polls `GET /api/scan/active` (`lib/scanActivity.ts`): the header strip shows background scans, and pages reload when a scan of their timeframe finishes. A new page that shows scan results should call `useOnScanFinished` (TechScanHeader pages get it for free).
+- pyarrow (Parquet cache): after every `git pull` run `pip install -r backend\requirements.txt` (`start.bat` installs nothing); without pyarrow the app stays on CSV and Data status says so. Use pyarrow only through file paths, never Python file objects (`io.BytesIO`): on Python 3.13 its threads then hang at interpreter exit.
 - OpenAlgo: the broker login inside OpenAlgo expires daily (Indian brokers' token rules); an expired login shows a red "offline" badge, and charts keep the candles already downloaded.
 - Claude Code cloud sessions: the default network policy blocks `query1.finance.yahoo.com` and `www.nseindia.com` / `nsearchives.nseindia.com`; use the synthetic demo or allow those hosts in the environment's network settings.
 
@@ -219,7 +221,7 @@ OA_KEY=<key> node scripts/verify-data-tools.mjs <dir>   # also switches to the b
 - `README.md`: setup, usage and troubleshooting.
 - `docs/pattern-rules.md`: every pattern's gates and the geometry contract.
 - `docs/pattern-tuning-1.3.0.md`: sources and screenshots behind config 1.3.0.
-- `docs/data-sources.md`: Yahoo/NSE, price basis, cache, history depth and hygiene.
+- `docs/data-sources.md`: Yahoo/NSE, price basis, cache (incl. "Cache file format": Parquet / CSV, conversion, rollback), history depth and hygiene.
 - `docs/validation.md`: labelling and evaluation workflow.
 - `docs/implementation-notes.md`: decisions per phase.
 - `docs/indicators.md`, `docs/marubozu-breakout.md`, `docs/charting-tools.md`: E1.

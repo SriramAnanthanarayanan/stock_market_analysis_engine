@@ -270,6 +270,10 @@ def main() -> None:
 
     def boot() -> None:
         time.sleep(1.0)
+        # candle files of an older demo run in the other format (CSV -> Parquet), as at app start
+        job = s.storage.start_conversion(background=False)
+        if job.get("converted") or job.get("failed"):
+            print(f"[demo] candle cache: {job.get('converted')} files converted to {job.get('target')}, {job.get('failed')} failed", flush=True)
         if not s.universe.has_snapshot("nifty500"):
             s.universe.refresh_nifty500(text=nifty, source="synthetic-demo")
             s.universe.refresh_fno(text=fno, source="synthetic-demo")

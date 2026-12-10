@@ -84,7 +84,7 @@ Batch downloads of ~100 tickers (`group_by="ticker"`, `auto_adjust=False`, `thre
 
 ### Cache strategy
 
-* Candles: `backend/cache/ohlcv/<interval>/<SYMBOL>.csv` (ISO-8601 IST timestamps), metadata in `market_data` (first/last bar, rows, last fetch, status, error).
+* Candles: `backend/cache/ohlcv/<interval>/<SYMBOL>.parquet` (one file per symbol and interval; broker candles in `cache/ohlcv_openalgo/`), metadata in `market_data` (first/last bar, rows, last fetch, status, error). File format below.
 * Fresh: fetched after the latest completed bar end (live) or after the as-of cutoff (historical) → no download.
 * Stale: incremental download starting at the 5th-last cached candle; overlapping candles are replaced by the new provider values; timestamps deduplicated.
 * Re-adjustment: if any overlapping close (split) or adjusted close (dividend) differs by > 0.5 %, the provider re-adjusted history and the symbol is fully re-downloaded.
@@ -93,6 +93,15 @@ Batch downloads of ~100 tickers (`group_by="ticker"`, `auto_adjust=False`, `thre
 * History depth: `market_data.history_period` records the period a cache was fully downloaded for. A usable cache with a different depth than the provider's preferred period (e.g. the 5-year daily caches made before 1D switched to `max`) is re-downloaded once on the next refresh (scan report `backfilled`) or when its chart is opened; a failed backfill keeps the old cache and retries later. A symbol whose full history Yahoo cannot serve keeps its fallback depth without being retried every scan (the fallback is in `market_data.notes`).
 * Longer history does not change detections: patterns, S/R (last 250 bars) and indicator signals work on the recent bars. Checked on 148 NIFTY 500 stocks (5-year cache vs full history, 2026-11-04): 103 detections, identical. Detection time on ~7,700 daily bars: ~0.1 s per symbol.
 * Charts send the whole cached history (`chart_max_candles` = 20,000) and still open on the latest bars or the selected formation; scroll or zoom out (or *Fit*) to see the rest. Stored scan geometry is moved onto the longer series by candle timestamp (older bars only shift the bar numbers).
+
+### Cache file format: Parquet (since 2026-12-10)
+
+* **Parquet** (default) instead of CSV: same candles, about **1/7 of the size** and faster to load. Measured on Yahoo-like data (float32-derived prices, integer volumes, missing 09:15 hourly volume): CSV 116 bytes per candle, Parquet 15.5 bytes per candle (zstd level 9, BYTE_STREAM_SPLIT for the float columns, delta-encoded timestamps, no dictionary). A ~465 MB CSV cache becomes roughly 65-95 MB.
+* **Exact**: values are stored as float64 and read back bit for bit (NaN stays NaN: missing volume is never filled); timestamps are stored as UTC microseconds with the `Asia/Kolkata` zone and load into the same frame as the CSV loader (`pd.testing.assert_frame_equal(check_exact=True)` in `test_cache_format.py`). A scan on a converted cache gives the same detections and evidence rows as on the CSV cache (same test).
+* **Conversion**: at every backend start a background job (`cache-convert` thread, `app/storage.py` + `app/data/cachefile.py`) rewrites files still in the other format. Each file is read, written as Parquet, **read back and compared with the original**, and only then is the CSV deleted; `market_data.file_path` is updated. A file that fails the check keeps its CSV and is retried at the next start. The job is idempotent (nothing to do -> a directory listing), keeps one file per symbol (when both formats exist, e.g. a delete failed on Windows, the newer file is the truth) and removes leftover `*.tmp` files older than an hour. Progress and the bytes saved are on the Data status page (Storage card).
+* **Settings**: `PAS_CACHE_FORMAT=parquet` (default) or `csv`. Needs **pyarrow** (`backend/requirements.txt`; about 100-170 MB installed, which partly offsets the saving on a small cache). Without pyarrow the app keeps working on CSV and the Data status page shows how to install it.
+* **Rollback**: set `PAS_CACHE_FORMAT=csv` and start the backend once: the same job converts the cache back to CSV (verified the same way). Do this before going back to an app version older than 2026-12-10, which reads CSV only (it would otherwise download every history again).
+* Reading the files elsewhere: `pandas.read_parquet("SBIN.parquet")`, DuckDB `SELECT * FROM 'cache/ohlcv/1d/*.parquet'`, or any Parquet tool. pyarrow is used through file paths only, single-threaded (with Python file objects its threads can hang at interpreter exit).
 
 ### Hygiene (nothing is manufactured)
 

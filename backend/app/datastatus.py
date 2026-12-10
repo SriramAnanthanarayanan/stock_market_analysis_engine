@@ -266,6 +266,7 @@ def coverage(s: "Services") -> dict[str, Any]:
             {k: x.get(k) for k in ("scan_id", "timeframe", "universe", "phase", "message", "processed_symbols", "total_symbols", "trigger", "started_at")} for x in s.scans.active()
         ],
         "network_enabled": s.settings.network_enabled,
+        "storage": s.storage.summary(),
     }
 
 

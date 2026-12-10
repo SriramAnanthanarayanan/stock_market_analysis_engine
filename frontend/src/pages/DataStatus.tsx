@@ -9,11 +9,12 @@ import {
   type HealthIssue,
   type HealthStatus,
   type IntervalCoverage,
+  type StorageSummary,
   type SymbolCache,
 } from "../api/data";
 import { ErrorNote, Panel } from "../components/common";
 import { DataTable, type Column } from "../components/DataTable";
-import { fmtAgo, fmtDate, fmtDateTime } from "../lib/format";
+import { fmtAgo, fmtBytes, fmtDate, fmtDateTime } from "../lib/format";
 import { SymbolButton, useOpenChart } from "../lib/openChart";
 import type { ChartTimeframe } from "../lib/timeframes";
 
@@ -194,7 +195,133 @@ function Overview({ st, onState }: { st: DataStatusT; onState: (iv: CacheInterva
           </tbody>
         </table>
       </Panel>
+      {st.storage && <StorageCard sg={st.storage} />}
     </div>
+  );
+}
+
+const FORMAT_LABEL = { parquet: "Parquet", csv: "CSV" } as const;
+
+/** Where the data lives on this PC, how much space it takes, and the candle format conversion. */
+function StorageCard({ sg }: { sg: StorageSummary }) {
+  const cv = sg.conversion;
+  const other = sg.cache_format === "parquet" ? "csv" : "parquet";
+  const saved = (cv.bytes_before ?? 0) - (cv.bytes_after ?? 0);
+  return (
+    <Panel
+      title="Storage on this PC"
+      right={
+        <span className="num text-xs text-muted" data-testid="storage-total">
+          {fmtBytes(sg.total_bytes)} in total
+        </span>
+      }
+    >
+      <div className="space-y-3 text-xs" data-testid="storage" data-format={sg.cache_format}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-ink">
+            Candle files: <b data-testid="storage-format">{FORMAT_LABEL[sg.cache_format]}</b>
+          </span>
+          <span className="text-muted">
+            {sg.cache_format === "parquet"
+              ? `compressed columns (zstd), exact values; pyarrow ${sg.pyarrow_version}`
+              : sg.requested_format === "csv"
+                ? "PAS_CACHE_FORMAT=csv"
+                : "pyarrow not installed"}
+          </span>
+        </div>
+        {sg.warning && (
+          <div className="rounded border border-forming/40 bg-forming/10 px-2 py-1.5 text-forming" data-testid="storage-warning">
+            {sg.warning}
+          </div>
+        )}
+        {cv.state === "running" && (
+          <div data-testid="storage-conversion" data-state="running">
+            <div className="mb-1 text-ink">
+              Converting candle files to {FORMAT_LABEL[cv.target ?? sg.cache_format]}: <span className="num">{cv.done ?? 0}/{cv.total ?? 0}</span>
+              <span className="text-muted"> (each file is read back and compared before the old one is deleted)</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded bg-line">
+              <div className="h-full bg-accent" style={{ width: `${cv.total ? Math.round((100 * (cv.done ?? 0)) / cv.total) : 0}%` }} />
+            </div>
+          </div>
+        )}
+        {cv.state !== "running" && cv.state !== "idle" && (
+          <div data-testid="storage-conversion" data-state={cv.state} className="text-muted">
+            {cv.state === "error" ? (
+              <span className="text-down">Conversion failed: {cv.error}</span>
+            ) : cv.state === "skipped" ? (
+              <span>Conversion skipped: {cv.skipped}</span>
+            ) : cv.converted ? (
+              <span>
+                <span className="text-up">
+                  Converted {cv.converted.toLocaleString("en-IN")} files to {FORMAT_LABEL[cv.target ?? sg.cache_format]}
+                </span>{" "}
+                {fmtBytes(cv.bytes_before)} → {fmtBytes(cv.bytes_after)}
+                {saved > 0 ? ` (${fmtBytes(saved)} saved)` : ""}
+                {cv.finished_at ? ` · ${fmtAgo(cv.finished_at)}` : ""}
+              </span>
+            ) : (
+              <span>All candle files are {FORMAT_LABEL[sg.cache_format]}.</span>
+            )}
+            {!!cv.failed && (
+              <span className="ml-2 text-down" title={Object.entries(cv.errors ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")}>
+                {cv.failed} files could not be converted (originals kept; retried at the next start)
+              </span>
+            )}
+            {cv.state === "stopped" && <span className="ml-2">Stopped at shutdown; continues at the next start.</span>}
+          </div>
+        )}
+        {sg.candle_files_other_format > 0 && cv.state !== "running" && sg.parquet_available && (
+          <div className="text-muted" data-testid="storage-other-format">
+            {sg.candle_files_other_format.toLocaleString("en-IN")} candle files are still {FORMAT_LABEL[other]}; they are converted at the next start of the backend.
+          </div>
+        )}
+        <table className="w-full" data-testid="storage-locations">
+          <thead>
+            <tr className="text-left text-muted">
+              <th className="py-1 font-medium">What</th>
+              <th className="hidden py-1 font-medium md:table-cell">Folder / file</th>
+              <th className="py-1 text-right font-medium">Files</th>
+              <th className="py-1 pl-3 text-right font-medium">Size</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sg.locations.map((x) => {
+              const ns = sg.candles.find((c) => `cache/${c.namespace}` === x.key);
+              return (
+                <tr key={x.key} className="border-t border-line/50 align-top" data-location={x.key}>
+                  <td className="py-1.5 pr-3 text-ink">
+                    {x.label}
+                    <code className="mt-0.5 block break-all text-[11px] text-muted md:hidden">{x.path}</code>
+                    {ns && ns.intervals.length > 0 && (
+                      <div className="mt-0.5 space-x-3 text-muted">
+                        {ns.intervals.map((iv) => (
+                          <span key={iv.interval} className="num inline-block" data-interval={iv.interval}>
+                            {INTERVALS.find((i) => i.key === iv.interval)?.label ?? iv.interval}:{" "}
+                            {(["parquet", "csv"] as const)
+                              .filter((f) => iv[f].files > 0)
+                              .map((f) => `${iv[f].files.toLocaleString("en-IN")} ${FORMAT_LABEL[f]}`)
+                              .join(" + ") || "no files"}{" "}
+                            ({fmtBytes(iv.parquet.bytes + iv.csv.bytes)})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="hidden py-1.5 pr-3 md:table-cell">
+                    <code className="break-all text-[11px] text-muted" title={x.path}>
+                      {x.path}
+                    </code>
+                  </td>
+                  <td className="num whitespace-nowrap py-1.5 text-right text-muted">{x.files.toLocaleString("en-IN")}</td>
+                  <td className="num whitespace-nowrap py-1.5 pl-3 text-right text-ink">{fmtBytes(x.bytes)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -425,7 +552,7 @@ export function DataStatus() {
       .catch((e) => setError(String(e?.message ?? e)));
   }, []);
   useEffect(load, [load]);
-  const busy = !!st && (st.active_scans.length > 0 || st.intervals.some((c) => c.progress?.state === "downloading"));
+  const busy = !!st && (st.active_scans.length > 0 || st.intervals.some((c) => c.progress?.state === "downloading") || st.storage?.conversion.state === "running");
   useEffect(() => {
     if (tab !== "overview") return;
     const t = window.setTimeout(load, busy ? 3000 : 30000);

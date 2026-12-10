@@ -64,6 +64,20 @@ export function fmtVolume(v: number | null | undefined): string {
   return v.toLocaleString("en-IN");
 }
 
+/** File sizes in binary units, as Windows Explorer shows them (1 MB = 1024 KB). */
+export function fmtBytes(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "-";
+  if (v < 1024) return `${v} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let x = v / 1024;
+  let i = 0;
+  while (x >= 1024 && i < units.length - 1) {
+    x /= 1024;
+    i += 1;
+  }
+  return `${x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2)} ${units[i]}`;
+}
+
 export function fmtAgo(iso: string | null | undefined): string {
   if (!iso) return "never";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

@@ -274,8 +274,8 @@ def test_switch_to_broker_downloads_into_its_own_folder_and_back(client_env, mon
     # 1. Yahoo scan first (fixture provider plays Yahoo)
     st = _wait(client, client.post("/api/scan/refresh", json={"universe": "all", "timeframe": "1d"}).json()["scan_id"])
     assert st["state"] == "completed"
-    yahoo_file = settings.cache_dir / "ohlcv" / "1d" / "RWALK.csv"
-    assert yahoo_file.exists()
+    yahoo_file = s.store.path("RWALK", "1d")
+    assert yahoo_file.exists() and yahoo_file.parent == settings.cache_dir / "ohlcv" / "1d"
     before = yahoo_file.read_bytes()
     # 2. activation refuses a failing broker, stays on Yahoo
     client.put("/api/data-source/openalgo", json={"api_key": KEY})
@@ -295,7 +295,8 @@ def test_switch_to_broker_downloads_into_its_own_folder_and_back(client_env, mon
     st = _wait(client, client.post("/api/scan/refresh", json={"universe": "all", "timeframe": "1d"}).json()["scan_id"])
     assert st["state"] == "completed" and get_scan(s.engine, st["scan_id"])["price_basis"] == PRICE_BASIS_BROKER
     assert len(provider.calls) == calls  # nothing from the Yahoo stand-in
-    broker_file = settings.cache_dir / "ohlcv_openalgo" / "1d" / "RWALK.csv"
+    broker_file = s.store.path("RWALK", "1d")
+    assert broker_file.parent == settings.cache_dir / "ohlcv_openalgo" / "1d"
     assert broker_file.exists() and yahoo_file.read_bytes() == before  # Yahoo candles untouched
     meta = s.store.meta("RWALK", "1d")
     assert meta["provider"] == "openalgo" and meta["price_basis"] == PRICE_BASIS_BROKER

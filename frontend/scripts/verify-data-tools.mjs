@@ -126,6 +126,25 @@ try {
     const dsRows = await page.$$eval('[data-testid="datasets"] tbody tr', (rs) => rs.map((r) => r.getAttribute("data-dataset")));
     check("other data sets listed (indices, lists, holidays, bhavcopy)", ["indices", "nifty500", "fno", "holidays", "bhavcopy"].every((k) => dsRows.includes(k)), dsRows.join(", "));
     await shot("data-10-status-overview.png");
+    // storage card: where the data lives, sizes, candle file format, conversion
+    const sg = st.storage;
+    await page.waitForSelector('[data-testid="storage"]', { timeout: 15000 });
+    const locRows = await page.$$eval('[data-testid="storage-locations"] tbody tr', (rs) => rs.map((r) => r.getAttribute("data-location")));
+    check("storage card lists the database, candle folders, lists and logs", ["db", "cache/ohlcv", "data", "logs"].every((k) => locRows.includes(k)) && locRows.length === sg.locations.length, locRows.join(", "));
+    const fmtShown = await page.innerText('[data-testid="storage-format"]');
+    check("storage card shows the candle file format", fmtShown.toLowerCase() === sg.cache_format, `${fmtShown}; pyarrow ${sg.pyarrow_version}`);
+    const ohlcv = sg.candles.find((x) => x.namespace === "ohlcv");
+    const ivShown = await page.$$eval('[data-location="cache/ohlcv"] [data-interval]', (es) => es.map((e) => e.getAttribute("data-interval")));
+    check("candle folder broken down by interval", !!ohlcv && ohlcv.files > 0 && ivShown.length === ohlcv.intervals.length, ivShown.join(", "));
+    const conv = sg.conversion;
+    const convEl = await page.$('[data-testid="storage-conversion"]');
+    check(
+      "conversion state shown (no failures)",
+      (conv.state === "idle" || (!!convEl && (await convEl.getAttribute("data-state")) === conv.state)) && !conv.failed,
+      `${conv.state}${conv.converted ? `: ${conv.converted} files, ${conv.bytes_before} -> ${conv.bytes_after} bytes` : ""}`,
+    );
+    await page.locator('[data-testid="storage"]').scrollIntoViewIfNeeded();
+    await shot("data-10b-status-storage.png");
     const firstState = ["error", "stale", "missing", "ok"].find((k) => d1.counts[k] > 0);
     await page.click(`[data-testid="cov-1d-${firstState}"]`);
     await page.waitForSelector(`[data-testid="stocks-tab"][data-loaded="1d:${firstState}"]`, { timeout: 20000 });

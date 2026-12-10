@@ -1,7 +1,8 @@
 """Local OHLCV cache and the market-data refresh service.
 
-Candles live in CSV files (``cache/ohlcv/<interval>/<SYMBOL>.csv``) so SQLite
-holds only metadata (``market_data`` table). Refresh strategy:
+Candles live in one file per symbol and interval (``cache/ohlcv/<interval>/<SYMBOL>.parquet``,
+or ``.csv``; see ``cachefile.py``) so SQLite holds only metadata (``market_data``
+table). Refresh strategy:
 
 * No cache, ``full_refresh`` or a detected re-adjustment -> full download for
   the provider's preferred period (Yahoo: 1d/1wk ``max``, 1h 2y = Yahoo's cap).
@@ -42,8 +43,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .. import database as db
 from ..config import Settings
-from ..providers.base import ADJ_CLOSE, OHLCV_COLUMNS, PRICE_BASIS_LEGACY, MarketDataProvider
-from ..timeutil import IST, now_ist, parse_iso
+from ..providers.base import ADJ_CLOSE, PRICE_BASIS_LEGACY, MarketDataProvider
+from ..timeutil import now_ist, parse_iso
+from . import cachefile
 from .calendar import NSECalendar
 
 log = logging.getLogger(__name__)
@@ -79,7 +81,15 @@ def merge_incremental(old: pd.DataFrame, new: pd.DataFrame, tolerance: float) ->
 
 
 class OhlcvStore:
-    def __init__(self, cache_dir: Path, engine: Engine, provider_name: str, price_basis: str | None = None, namespace: str = "ohlcv"):
+    def __init__(
+        self,
+        cache_dir: Path,
+        engine: Engine,
+        provider_name: str,
+        price_basis: str | None = None,
+        namespace: str = "ohlcv",
+        file_format: str | None = None,
+    ):
         from ..providers.base import PRICE_BASIS_RAW
 
         self.cache_dir = cache_dir
@@ -87,6 +97,9 @@ class OhlcvStore:
         self.engine = engine
         self.provider_name = provider_name
         self.price_basis = price_basis or PRICE_BASIS_RAW
+        # Format new files are written in (Parquet unless PAS_CACHE_FORMAT=csv or no
+        # pyarrow); files in the other format stay readable until converted.
+        self.file_format = cachefile.effective_format(file_format)
 
     def set_provider(self, provider: MarketDataProvider) -> None:
         """Point the store at another data source (its own folder and price basis)."""
@@ -94,20 +107,20 @@ class OhlcvStore:
         self.price_basis = provider.price_basis
         self.root = self.cache_dir / getattr(provider, "cache_namespace", "ohlcv")
 
+    def _stem(self, symbol: str, interval: str) -> Path:
+        return self.root / interval / _SAFE.sub("_", symbol)
+
     def path(self, symbol: str, interval: str) -> Path:
-        return self.root / interval / f"{_SAFE.sub('_', symbol)}.csv"
+        """The symbol's candle file (either format); the configured format's path when none exists."""
+        return cachefile.resolve(self._stem(symbol, interval), self.file_format)
 
     def load(self, symbol: str, interval: str) -> pd.DataFrame | None:
-        p = self.path(symbol, interval)
-        if not p.exists():
-            return None
-        df = pd.read_csv(p, index_col=0)
-        idx = pd.to_datetime(df.index, utc=True, format="ISO8601").tz_convert(IST)
-        df.index = pd.DatetimeIndex(idx, name="ts")
-        for c in OHLCV_COLUMNS + [ADJ_CLOSE]:
-            if c not in df.columns:
-                df[c] = float("nan")
-        return df[OHLCV_COLUMNS + [ADJ_CLOSE]].astype("float64")
+        stem = self._stem(symbol, interval)
+        with cachefile.file_lock(stem):
+            p = cachefile.resolve(stem, self.file_format)
+            if not p.exists():
+                return None
+            return cachefile.read_candles(p)
 
     def basis(self, symbol: str, interval: str) -> str | None:
         """Price basis of the cached file (legacy caches without a tag are dividend-adjusted)."""
@@ -126,14 +139,12 @@ class OhlcvStore:
         return self.load(symbol, interval)
 
     def save(self, symbol: str, interval: str, df: pd.DataFrame) -> Path:
-        p = self.path(symbol, interval)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        cols = OHLCV_COLUMNS + ([ADJ_CLOSE] if ADJ_CLOSE in df.columns else [])
-        out = df[cols].copy()
-        out.index = pd.Index([t.isoformat() for t in pd.DatetimeIndex(out.index).tz_convert(IST)], name="ts")
-        tmp = p.with_suffix(".csv.tmp")
-        out.to_csv(tmp, index_label="ts")
-        tmp.replace(p)
+        """Write the candles in the configured format; an older file in the other format is removed."""
+        stem = self._stem(symbol, interval)
+        p = cachefile.file_for(stem, self.file_format)
+        with cachefile.file_lock(stem):
+            cachefile.write_candles(p, df)
+            cachefile.remove_other_formats(stem, keep=p)
         return p
 
     def meta(self, symbol: str, interval: str) -> dict[str, Any] | None:

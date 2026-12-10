@@ -59,6 +59,10 @@ class Settings:
     network_enabled: bool
     host: str = "127.0.0.1"
     port: int = 8031
+    # Candle cache file format (``PAS_CACHE_FORMAT``): "parquet" (about 1/7 of the CSV
+    # size; needs pyarrow, else CSV is used) or "csv". The other format stays readable
+    # and a background job converts the cache at startup (app/data/cachefile.py).
+    cache_format: str = "parquet"
 
     nifty500_url: str = "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
     fno_url: str = "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv"
@@ -143,6 +147,7 @@ def load_settings() -> Settings:
         startup_scans=_env_bool("PAS_STARTUP_SCANS", True),
         network_enabled=_env_bool("PAS_NETWORK", True),
         port=int(os.environ.get("PAS_PORT", "8031")),
+        cache_format=os.environ.get("PAS_CACHE_FORMAT", "parquet"),
     )
 
 

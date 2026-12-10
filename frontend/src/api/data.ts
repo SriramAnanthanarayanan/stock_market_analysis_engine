@@ -128,6 +128,60 @@ export interface DatasetStatus {
   job?: Record<string, unknown>;
 }
 
+export interface StorageUsage {
+  files: number;
+  bytes: number;
+}
+
+export interface StorageLocation extends StorageUsage {
+  key: string;
+  label: string;
+  path: string;
+}
+
+export type CacheFileFormat = "parquet" | "csv";
+
+export interface CandleNamespace extends StorageUsage {
+  namespace: string;
+  label: string;
+  path: string;
+  intervals: ({ interval: string } & Record<CacheFileFormat, StorageUsage>)[];
+}
+
+export interface CacheConversion {
+  state: "idle" | "running" | "done" | "skipped" | "stopped" | "error";
+  target?: CacheFileFormat;
+  total?: number;
+  done?: number;
+  converted?: number;
+  already?: number;
+  failed?: number;
+  stale_removed?: number;
+  tmp_removed?: number;
+  bytes_before?: number;
+  bytes_after?: number;
+  started_at?: string;
+  finished_at?: string;
+  error?: string;
+  skipped?: string;
+  errors?: Record<string, string>;
+}
+
+/** Where the app keeps its data and how much space it takes (``app/storage.py``). */
+export interface StorageSummary {
+  cache_format: CacheFileFormat;
+  requested_format: CacheFileFormat;
+  parquet_available: boolean;
+  pyarrow_version: string | null;
+  warning: string | null;
+  candles: CandleNamespace[];
+  candle_files_other_format: number;
+  locations: StorageLocation[];
+  total_bytes: number;
+  computed_at: string;
+  conversion: CacheConversion;
+}
+
 export interface DataStatus {
   time: string;
   source: DataSourceInfo;
@@ -135,6 +189,7 @@ export interface DataStatus {
   datasets: DatasetStatus[];
   active_scans: { scan_id: string; timeframe: string; universe: string; phase: string; message: string | null; processed_symbols: number; total_symbols: number; trigger: string }[];
   network_enabled: boolean;
+  storage?: StorageSummary;
 }
 
 export interface SymbolCache {

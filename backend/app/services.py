@@ -83,9 +83,11 @@ class Services:
         self.yahoo_provider = provider
         self.provider = provider  # the active stock data source (datasource.py switches it)
         self.universe = UniverseService(self.engine, settings)
-        self.store = OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis, getattr(provider, "cache_namespace", "ohlcv"))
+        self.store = OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis, getattr(provider, "cache_namespace", "ohlcv"), file_format=settings.cache_format)
         self.market_data = MarketDataService(provider, self.store, lambda: self.calendar, settings)
-        self.yahoo_market = MarketDataService(provider, OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis), lambda: self.calendar, settings)
+        self.yahoo_market = MarketDataService(
+            provider, OhlcvStore(settings.cache_dir, self.engine, provider.name, provider.price_basis, file_format=settings.cache_format), lambda: self.calendar, settings
+        )
         self.scans = ScanManager(self)
         from .datasource import DataSourceManager
 
@@ -134,6 +136,10 @@ class Services:
         self.split_actions = self.corp_actions.split_actions  # symbol -> split / bonus actions, for the health check
         self.scheduler = None  # set by startup when enabled
         self.bootstrap_state: dict[str, Any] = {"state": "pending"}
+        # Where the data lives + the candle cache format conversion (app/storage.py)
+        from .storage import CacheStorage
+
+        self.storage = CacheStorage(self)
 
     @property
     def calendar(self) -> NSECalendar:
@@ -199,6 +205,9 @@ class Services:
     def _bootstrap(self) -> None:
         self.bootstrap_state = {"state": "running", "started_at": db.now_ist_iso()}
         try:
+            # candle files still in the other format (CSV after the switch to Parquet, or
+            # back with PAS_CACHE_FORMAT=csv): converted in the background, verified file by file
+            self.storage.start_conversion(background=True)
             uni = self.universe.ensure_loaded()
             if self.settings.network_enabled:
                 # split / bonus factors of recent IPOs never checked yet (issue price vs chart basis)
@@ -274,6 +283,7 @@ class Services:
         return res
 
     def shutdown(self) -> None:
+        self.storage.stop()
         if self.scheduler is not None:
             self.scheduler.shutdown()
         self.scans.shutdown()

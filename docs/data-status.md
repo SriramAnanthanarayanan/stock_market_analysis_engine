@@ -29,8 +29,29 @@ sessions), the NSE industry classification (industry groups, `docs/industry-grou
 NSE delivery % store (`docs/delivery.md`) and the NSE corporate-action list
 (`docs/corporate-actions.md`).
 
+**Storage on this PC** (added 2026-12-10, `backend/app/storage.py`): where the app keeps its data
+and how much space each part takes, with the full local paths:
+
+| Location | Content |
+|---|---|
+| `backend/data/screener.db` (+ `-wal` / `-shm`) | SQLite: scans, detections, evidence, drawings, watchlist, labels, settings (incl. the OpenAlgo key), F&O, delivery %, corporate actions, `market_data` cache metadata |
+| `backend/cache/ohlcv/` | Candles of Yahoo stocks and NSE indices, per interval (1D / 1W / 1H) and format (Parquet / CSV) |
+| `backend/cache/ohlcv_openalgo/` | Candles from the broker via OpenAlgo |
+| `backend/cache/bhavcopy/` | Raw NSE bhavcopy files (F&O, equity, index; deleted after 45 days) |
+| `backend/cache/yfinance/` | Yahoo client cache (time zones) |
+| `backend/data/*.json`, `*.csv` | NIFTY 500 / F&O lists, holidays, industry groups, data health results |
+| `logs/` | Logs written by `start.bat` / `start.ps1` |
+
+The card also shows the candle file format (Parquet, or CSV with `PAS_CACHE_FORMAT=csv` or
+without pyarrow), the background conversion (progress `done/total`, then "Converted N files:
+before → after (saved)"; files that failed the read-back check keep their original and are
+retried at the next start) and a warning with the install command when pyarrow is missing.
+Format details: `docs/data-sources.md` "Cache file format".
+
 Cheap: the overview reads metadata (`market_data`) and checks that candle files exist; it never
-opens a candle file. While a scan or download runs it refreshes every 3 s, otherwise every 30 s.
+opens a candle file. The storage card lists the cache folders (file sizes only), cached for 30 s
+(3 s while the conversion runs). While a scan, download or conversion runs the page refreshes
+every 3 s, otherwise every 30 s.
 
 ## Stocks tab
 
@@ -90,7 +111,7 @@ The tab also lists the recorded download errors, grouped by message.
 
 | Endpoint | |
 |---|---|
-| `GET /api/data/status` | coverage per interval + other data sets + running scans |
+| `GET /api/data/status` | coverage per interval + other data sets + running scans + `storage` (locations, sizes, cache format, conversion job) |
 | `GET /api/data/symbols?interval=1d&state=error,missing&q=` | per-stock cache state |
 | `GET /api/data/errors?limit=200` | recent download errors, grouped |
 | `GET /api/data/health?interval=1d` | health job state + last result |
@@ -102,5 +123,7 @@ The tab also lists the recorded download errors, grouped by message.
 `backend/tests/test_data_status.py` (offline): state counts per interval, the symbol filter,
 every health check on synthetic series (input never modified), the background job + JSON,
 the bundle (no API key, short paths) and redaction of Windows / JSON-escaped paths.
+`backend/tests/test_cache_format.py`: Parquet / CSV round trip, conversion both ways, the
+read-back check, the storage summary, and identical scan results after the conversion.
 UI: `frontend/scripts/verify-data-tools.mjs` (`ONLY=status`): cards, state chips → Stocks
 tab, search, health run, finding → chart preview, bundle download.

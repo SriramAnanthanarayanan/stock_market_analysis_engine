@@ -242,7 +242,7 @@ class IndexDataService:
         self.settings = settings
         self._calendar = calendar
         self.registry = IndexRegistry(engine)
-        self.store = OhlcvStore(settings.cache_dir, engine, PROVIDER, BASIS)
+        self.store = OhlcvStore(settings.cache_dir, engine, PROVIDER, BASIS, file_format=settings.cache_format)
         self.history = history or NseIndexHistory(settings)
         self.yahoo = yahoo_market  # MarketDataService for verified intraday tickers
         self.state = RefreshState()

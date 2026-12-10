@@ -33,7 +33,7 @@ A modular monolith: one FastAPI process, one SQLite database, CSV candle cache, 
 ```
 NSE archives ──► UniverseService ──► SQLite (stocks, dated NIFTY 500 / F&O snapshots)
 NSE holiday API ─► NSECalendar (sessions, holidays, bar ends, completion)
-Yahoo (yfinance) ─► MarketDataProvider ─► OhlcvStore (cache/ohlcv/*.csv + market_data metadata)
+Yahoo (yfinance) ─► MarketDataProvider ─► OhlcvStore (cache/ohlcv/*.parquet + market_data metadata)
                                               │
 ScanManager (thread pool, no overlapping identical scans)
    └─ per symbol: clean ► (4H resample) ► completed bars ≤ cutoff ► SeriesContext
@@ -102,13 +102,16 @@ backend/
     api/               signals.py, vcp.py, ipo.py, multiyear.py, confluence.py, drawings.py (A1-A5 endpoints)
     evaluation/        labels.py (label validation, dataset split), engine.py (matching, metrics, compare, sweep)
     datastatus.py      download coverage, years of history, data health checks, debug bundle
+    storage.py         where the data lives + sizes (Data status card), candle cache conversion job
+    data/cachefile.py  candle files: Parquet (default) / CSV read + write, per-file locks, conversion
     watchlist.py       watchlist categories, items, notes journal
     groups.py          industry group ranking (NSE classification fetch, group indices, ranks)
     delivery.py        delivery % of every stock (NSE equity bhavcopy)
     corpactions.py     corporate actions (NSE list, Yahoo fallback) for chart markers
     api/               datasource.py, data.py, watchlist.py, groups.py, delivery.py, corpactions.py (2026-12 endpoints)
   data/                screener.db, nifty500.csv, nse_fno.csv, nse_holidays.json
-  cache/               ohlcv/<interval>/<SYMBOL>.csv (Yahoo), ohlcv_openalgo/<interval>/<SYMBOL>.csv (broker), bhavcopy/, yfinance tz cache
+  cache/               ohlcv/<interval>/<SYMBOL>.parquet (Yahoo + NSE indices), ohlcv_openalgo/<interval>/<SYMBOL>.parquet (broker), bhavcopy/, yfinance tz cache
+                       (CSV before 2026-12-10: converted to Parquet in the background at startup; PAS_CACHE_FORMAT=csv converts back)
   tests/               pytest suite (offline)
   scripts/synthetic_demo.py  offline demo server with SYNTHETIC data (UI checks without network access)
 frontend/
@@ -156,6 +159,8 @@ cd frontend
 npm install
 cd ..
 ```
+
+After every `git pull`, run the same `pip install -r backend\requirements-dev.txt` (and `npm install` in `frontend`) once: new versions can add dependencies (2026-12-10: `pyarrow` for the Parquet candle cache). `start.bat` does not install anything.
 
 ### Database initialisation
 
@@ -206,6 +211,8 @@ curl.exe "http://127.0.0.1:8031/api/universe?universe=all"
 A failed or malformed download never replaces the previous list; the error is recorded and shown in `/api/health`.
 
 ### Market data refresh
+
+Candles are cached as one Parquet file per stock and interval (`backend/cache/ohlcv/<interval>/<SYMBOL>.parquet`; about 1/7 of the old CSV size, exact values). An older CSV cache is converted in the background at the next start, file by file with a read-back check; the Data status page shows the progress and the space saved. `PAS_CACHE_FORMAT=csv` keeps (or converts back to) CSV; see `docs/data-sources.md` "Cache file format".
 
 Data is refreshed by scans: missing symbols are downloaded in full (1H: 2y = Yahoo's limit, falling back to 1y; 1D and 1W: full history, from 1996 or the listing date), stale ones incrementally with a 5-candle overlap. Hourly caches keep growing past Yahoo's 2-year window because refreshes only append. Caches made with a shorter history are backfilled once by the next scan, or when their chart is opened. NSE index history goes back to the index's start, which is 1990 for NIFTY 50. Force a full re-download with `"full_refresh": true` on a manual scan. 4H is always built from the cached 1H data.
 
@@ -306,7 +313,7 @@ Yahoo Finance is the default. It is unofficial and may be delayed, incomplete or
 
 ### Data status, data health and debug logs (`/data`)
 
-**Data → Data status** answers "is the download finished?": per interval (1D / 1W / 1H) how many stocks are downloaded and up to date, which are stale, missing or failed, the years of history (median, maximum, histogram) and the other datasets (index history, universe lists, holidays, bhavcopies, industry classification, delivery %, corporate actions). The Stocks tab lists every stock's cache state; the Health tab runs diagnostics (duplicates, impossible OHLC, missing sessions, unadjusted splits, big gaps, zero volume; nothing is changed); **Download debug bundle (.zip)** collects status, errors, scans and log tails for a bug report (no API key, no drawings / watchlists / notes). The header strip's **Download details →** link opens this page. `docs/data-status.md`.
+**Data → Data status** answers "is the download finished?": per interval (1D / 1W / 1H) how many stocks are downloaded and up to date, which are stale, missing or failed, the years of history (median, maximum, histogram) and the other datasets (index history, universe lists, holidays, bhavcopies, industry classification, delivery %, corporate actions). The Stocks tab lists every stock's cache state; the Health tab runs diagnostics (duplicates, impossible OHLC, missing sessions, unadjusted splits, big gaps, zero volume; nothing is changed); **Download debug bundle (.zip)** collects status, errors, scans and log tails for a bug report (no API key, no drawings / watchlists / notes). The header strip's **Download details →** link opens this page. The **Storage on this PC** card shows where everything is stored (database, candle folders per source / interval / format, bhavcopies, lists, logs) with sizes and the full paths. `docs/data-status.md`.
 
 ### Watchlist (`/watchlist`)
 
@@ -459,6 +466,8 @@ Details: `docs/data-sources.md`.
 | `F&O ... UNKNOWN` warnings on as-of dates | Expected before the first F&O snapshot (3-Nov-2026 on this install). |
 | Many failed symbols | `/api/health` → `market_data.last_error`; Yahoo may be rate-limiting - retry later. |
 | Chart note "provider history changed" | The cache was re-downloaded after the scan; re-run the scan for that timeframe. |
+| Data status: "pyarrow is not installed" | Candles stay CSV (about 7x larger). After every `git pull`: `backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt`, then restart. |
+| Going back to an app version older than 2026-12-10 | It reads CSV candles only: start the current version once with `$env:PAS_CACHE_FORMAT="csv"` (converts the cache back), stop it, then switch versions. Otherwise the old version downloads every history again. |
 
 ---
 
